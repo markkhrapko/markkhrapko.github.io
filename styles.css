@@ -1,9 +1,16 @@
+/* Palette: a warm near-black page; the amoeba's rods take their colour from --field-rgb */
+:root {
+  --bg: #141311;
+  --field-rgb: 228, 222, 210;
+  color-scheme: dark;
+}
+
 /* BODY */
 body {
   font-family: "Montserrat", -apple-system, "Helvetica Neue", Arial, sans-serif;
   line-height: 1.6;
   color: #fff;
-  background-color: rgb(30, 30, 30);
+  background-color: var(--bg);
   margin: 0;
   padding: 6rem 0 5rem 0;
   /* the page is a canvas to click on — no accidental blue selection */
@@ -26,14 +33,27 @@ img {
   z-index: 1;
 }
 
-/* Particles behind everything */
+/* a tap on the page itself adds rods; it should not flash the grey tap highlight phones give clickable boxes */
+#particles-js,
+.container {
+  -webkit-tap-highlight-color: transparent;
+}
+/* (the property inherits: the things that really are for tapping keep their own) */
+.container a,
+.container button,
+.container .slide {
+  -webkit-tap-highlight-color: initial;
+}
+
+/* The amoeba's canvas (organism.js), behind everything. z-index 0, not -1, so that a tap in the page's
+   margins lands on this box rather than on <body>: iOS only turns such a tap into a click then */
 #particles-js {
   position: fixed;
   top: 0; 
   left: 0;
   width: 100%;
   height: 100%;
-  z-index: -1;
+  z-index: 0;
   /* Mobile scroll fix - force hardware acceleration */
   -webkit-transform: translateZ(0);
   transform: translateZ(0);
@@ -97,7 +117,7 @@ main p:first-child {
 /* Tagline styling */
 .tagline {
   font-size: 0.8125rem; /* Refined size */
-  color: #9a9a9a; /* Medium grey, AA contrast on #1e1e1e */
+  color: #9a9a9a; /* Medium grey, 6.6:1 on #141311 */
   font-style: normal; /* Remove italic for cleaner look */
   font-weight: 400;
   letter-spacing: 0.015em;
@@ -122,12 +142,21 @@ main p:first-child {
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   padding-bottom: 1px;
   transition: color 0.3s ease, border-color 0.3s ease;
+  /* the amoeba can sit behind these two lines (on a phone it lives there): a soft patch of the page's own
+     colour keeps the rods off the letters. On the bare page it is invisible: page colour on page colour */
+  background-color: rgba(20, 19, 17, 0.78);
+  box-shadow: 0 0 7px 5px rgba(20, 19, 17, 0.78);
 }
 
 .contact-line a:hover {
   color: #9a9a9a;
   border-color: rgba(255, 255, 255, 0.2);
   text-decoration: none;
+}
+
+/* the second line (contact) sits one line under the first (Basis fellowship) */
+.contact-line + .contact-line {
+  margin-top: 0.6rem;
 }
 
 /* HEADER */
@@ -153,7 +182,9 @@ nav {
 nav a:hover {
   text-decoration: none;
 }
-nav a:hover svg,
+nav a:hover svg {
+  stroke: #ccc;
+}
 nav a:focus-visible svg {
   stroke: #ccc;
 }
@@ -174,8 +205,8 @@ nav a:focus-visible::after {
 }
 
 
-/* Reset Button - Refined and Repositioned */
-.glymphatic-container {
+/* The "amoeba?" on/off toggle */
+.organism-controls {
   position: fixed;
   bottom: 2rem;
   right: 2rem;
@@ -184,23 +215,23 @@ nav a:focus-visible::after {
   flex-direction: column;
   gap: 0.5rem;
   align-items: flex-end;
-  /* hidden until the visitor discovers the field by clicking;
-     visibility keeps the buttons out of the tab order while invisible */
+  /* hidden until the amoeba first appears;
+     visibility keeps the button out of the tab order while invisible */
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition: opacity 1.2s ease, visibility 0s linear 1.2s;
 }
 
-.glymphatic-container.revealed {
+.organism-controls.revealed {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
   transition: opacity 1.2s ease;
 }
 
-#reset-curse {
-  background: none;
+#organism-toggle {
+  background: var(--bg);   /* its own patch of page: the amoeba (or a photo scrolling under it) cannot hide the label */
   border: 1px solid rgba(255, 255, 255, 0.04);
   color: #5f5f5f;
   padding: 0.5rem 1rem;
@@ -209,29 +240,89 @@ nav a:focus-visible::after {
   font-weight: 300;
   letter-spacing: 0.05em;
   cursor: pointer;
-  transition: all 0.45s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  /* (not "all": the focus ring should appear, not shrink into place) */
+  transition: color 0.45s cubic-bezier(0.25, 0.46, 0.45, 0.94), border-color 0.45s cubic-bezier(0.25, 0.46, 0.45, 0.94), transform 0.45s cubic-bezier(0.25, 0.46, 0.45, 0.94);
   border-radius: 2px;
   text-transform: lowercase;
   position: relative;
 }
 
-#reset-curse:hover {
-  border-color: rgba(255, 255, 255, 0.09);
-  color: #8a8a8a;
-  transform: translateY(-1px);
+/* hover only where there is a real hover: on a touch screen it would stick after the tap,
+   and "off" would look brighter than "on" */
+@media (hover: hover) {
+  #organism-toggle:hover {
+    border-color: rgba(255, 255, 255, 0.09);
+    color: #8a8a8a;
+    transform: translateY(-1px);
+  }
 }
 
-/* Mobile adjustments for reset button */
+#organism-toggle:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.45);
+  outline-offset: 3px;
+  color: #8a8a8a;
+}
+
+/* off: dimmer still, no frame */
+#organism-toggle[aria-pressed="false"] {
+  color: #474542;
+  border-color: transparent;
+}
+#organism-toggle[aria-pressed="false"]:focus-visible {
+  color: #8a8a8a;
+}
+@media (hover: hover) {
+  #organism-toggle[aria-pressed="false"]:hover {
+    color: #8a8a8a;
+  }
+}
+
+/* Mobile adjustments for the toggle */
 @media (max-width: 600px) {
-  .glymphatic-container {
+  .organism-controls {
     bottom: 1rem;
     right: 1rem;
     gap: 0.4rem;
   }
   
-  #reset-curse {
+  #organism-toggle {
     font-size: 0.7rem;
     padding: 0.4rem 0.8rem;
+  }
+}
+
+/* touch: finger-sized targets for the small links and the toggle (an invisible box round each; nothing moves) */
+@media (pointer: coarse) {
+  nav a, .contact-line a { position: relative; }
+  nav a::before, .contact-line a::before, .orbit-link::before {
+    content: '';
+    position: absolute;
+    top: -6px; bottom: -6px; left: -8px; right: -8px;
+  }
+  .contact-line a::before { left: -14px; right: -14px; }
+  #organism-toggle { min-height: 44px; }
+}
+
+/* the faint things are faint on purpose; a visitor whose system asks for more contrast gets it */
+@media (prefers-contrast: more) {
+  .contact-line a,
+  #organism-toggle,
+  #organism-toggle[aria-pressed="false"] {
+    color: #a8a8a8;
+  }
+  /* ...and pointing at them or tabbing to them still brightens them (the plain rules would dim them again) */
+  .contact-line a:hover {
+    color: #d0d0d0;
+  }
+  #organism-toggle:focus-visible,
+  #organism-toggle[aria-pressed="false"]:focus-visible {
+    color: #d0d0d0;
+  }
+}
+@media (prefers-contrast: more) and (hover: hover) {
+  #organism-toggle:hover,
+  #organism-toggle[aria-pressed="false"]:hover {
+    color: #d0d0d0;
   }
 }
 
@@ -289,42 +380,59 @@ strong, b {
 
 .slide {
   transition: all 0.9s cubic-bezier(0.3, 0, 0.1, 1); /* Match track timing */
-  opacity: 0.3;
   transform: scale(0.8) translateZ(0);
-  filter: grayscale(100%) brightness(0.7);
   cursor: pointer;
   overflow: hidden;
   border-radius: 4px;
+  /* an opaque box in the page's own colour: the dimming is on the photo inside (below), so what
+     passes behind a dimmed photo (the amoeba) does not show through it */
+  background: var(--bg);
 }
 
 /* Previous/Next slides (partially visible) */
 .slide.prev,
 .slide.next {
-  opacity: 0.5;
   transform: scale(0.85) translateZ(0);
-  filter: grayscale(80%) brightness(0.8);
 }
 
 /* Active slide */
 .slide.active {
-  opacity: 1;
   transform: scale(1.05) translateZ(0);
-  filter: none;
   z-index: 2;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
 }
 
-/* Slide images */
+/* Slide images: far ones dim and grey, the neighbours less so, the active one as it is */
 .slide img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  opacity: 0.3;
+  filter: grayscale(100%) brightness(0.7);
+  transition: transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 0.9s cubic-bezier(0.3, 0, 0.1, 1), filter 0.9s cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+.slide.prev img,
+.slide.next img {
+  opacity: 0.5;
+  filter: grayscale(80%) brightness(0.8);
+}
+
+.slide.active img {
+  opacity: 1;
+  filter: none;
 }
 
 .slide:hover img {
   transform: scale(1.05);
+}
+
+/* The photo strip is 672 px wide: narrower windows clip it instead of scrolling sideways */
+@media (max-width: 700px) {
+  html, body {
+    overflow-x: hidden;
+  }
 }
 
 /* Responsive adjustments */
@@ -397,25 +505,28 @@ strong, b {
   /* Ensure active slide is centered and visible on mobile */
   .slide.active {
     transform: scale(1) translateZ(0); /* Don't scale up on mobile */
-    opacity: 1;
   }
   
   /* Adjust opacity for prev/next slides on mobile */
   .slide.prev,
   .slide.next {
-    opacity: 0.6;
     transform: scale(0.9) translateZ(0);
+  }
+
+  .slide.prev img,
+  .slide.next img {
+    opacity: 0.6;
   }
   
 
   /* Button container mobile positioning */
-  .glymphatic-container {
+  .organism-controls {
     bottom: 1rem;
     right: 1rem;
     gap: 0.5rem;
   }
   
-  .glymphatic-container button {
+  .organism-controls button {
     font-size: 0.7rem;
     padding: 0.5rem 0.8rem;
   }
@@ -447,14 +558,14 @@ strong, b {
   }
   
   /* Improve touch targets */
-  nav a, .glymphatic-container button {
+  nav a, .organism-controls button {
     min-height: 44px;
     display: inline-flex;
     align-items: center;
   }
   
   /* Fix z-index issues on mobile */
-  .glymphatic-container {
+  .organism-controls {
     z-index: 100;
   }
   
@@ -482,7 +593,7 @@ strong, b {
 }
 
 /* Respect users who ask for less motion: freeze transitions/animations.
-   neural.js and script.js also check this and disable simulation/auto-advance. */
+   organism.js and script.js also check this: one still frame, no auto-advance. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 0.01ms !important;

@@ -2,12 +2,11 @@ document.addEventListener('DOMContentLoaded', function () {
   'use strict';
 
   /* ---- housekeeping ---------------------------------------------- */
-  var CURRENT_VERSION = '4.0';
+  // nothing is stored between visits; clear what older versions of the site left behind
   try {
-    if (localStorage.getItem('siteVersion') !== CURRENT_VERSION) {
-      localStorage.removeItem('curseParticleCount'); // pre-4.0 key
-      localStorage.setItem('siteVersion', CURRENT_VERSION);
-    }
+    ['siteVersion', 'curseParticleCount', 'neuralCount', 'neuralTouched'].forEach(function (k) {
+      localStorage.removeItem(k);
+    });
   } catch (e) {}
 
   var REDUCED = window.matchMedia &&

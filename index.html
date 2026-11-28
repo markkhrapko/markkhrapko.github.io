@@ -13,7 +13,7 @@
 
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta name="theme-color" content="#1e1e1e" />
+  <meta name="theme-color" content="#141311" />
 
   <title>Mark Khrapko — Neurotech @ Orbit</title>
 
@@ -53,11 +53,11 @@
   />
 
   <!-- Main Styles -->
-  <link rel="stylesheet" href="styles.css?v=4.0" />
+  <link rel="stylesheet" href="styles.css?v=5.0" />
 </head>
 <body>
 
-  <!-- Neural field background (behind everything) -->
+  <!-- The amoeba lives here, behind everything (organism.js) -->
   <div id="particles-js"></div>
 
   <div class="container">
@@ -108,6 +108,9 @@
                 <img src="images/childhood-electronics-bench.webp" alt="Cluttered vintage electronics bench with vacuum tubes and glowing oscilloscopes" width="1000" height="714" loading="lazy" decoding="async"/>
               </div>
               <div class="slide portrait">
+                <img src="images/stepper-phantom-rig.webp" alt="Motorized gantry rig positioning a probe over a tissue phantom" width="1000" height="1333" loading="lazy" decoding="async"/>
+              </div>
+              <div class="slide portrait">
                 <img src="images/respirator-lab-bench.webp" alt="Working in a respirator and gloves beside a hot plate stirrer" width="1000" height="1333" loading="lazy" decoding="async"/>
               </div>
               <div class="slide portrait">
@@ -144,9 +147,6 @@
                 <img src="images/printed-hex-lattice.webp" alt="Clear 3D-printed hexagonal lattice standing on a wooden desk" width="1000" height="1333" loading="lazy" decoding="async"/>
               </div>
               <div class="slide portrait">
-                <img src="images/stepper-phantom-rig.webp" alt="Motorized gantry rig positioning a probe over a tissue phantom" width="1000" height="1333" loading="lazy" decoding="async"/>
-              </div>
-              <div class="slide portrait">
                 <img src="images/flex-electrode-gel-macro.webp" alt="Gel-coated electrode array on a flexible circuit, up close" width="1000" height="1333" loading="lazy" decoding="async"/>
               </div>
               <div class="slide">
@@ -174,16 +174,17 @@
         </div>
       </section>
 
+      <p class="contact-line"><a href="https://basisfellowship.org/" target="_blank" rel="noopener noreferrer">Basis fellowship</a></p>
       <p class="contact-line"><a href="mailto:mark@orbit.engineering">send me something interesting</a></p>
     </main>
 
-    <div class="glymphatic-container">
-      <button id="reset-curse">glymphatic flush</button>
+    <div class="organism-controls">
+      <button id="organism-toggle" type="button" aria-pressed="true" aria-label="amoeba? (animated background)">amoeba?</button>
     </div>
   </div>
 
   <!-- MAIN JS -->
-  <script src="neural.js?v=4.0"></script>
-  <script src="script.js?v=4.0"></script>
+  <script src="organism.js?v=5.0" async></script>
+  <script src="script.js?v=5.0"></script>
 </body>
 </html>
