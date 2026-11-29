@@ -26,6 +26,12 @@
     return out;
   }
 
+  // Where a picture is to be had. In the readable copy its name is its address. In the published copy the pictures
+  // are sealed files and open.js gives window.__pic(name): a promise of an address, kept once the picture has been
+  // fetched and opened (null here means: the name is the address).
+  // now: the reader is asking for it (it goes ahead of pictures being fetched in advance).
+  function addr(name, now) { return typeof window.__pic === 'function' ? window.__pic(name, now) : null; }
+
   function fill(el) {
     var list = picsOf(el), say = el.getAttribute('data-say') || '', tag = el.getAttribute('data-tag'), k = say.indexOf(': '), i;
     card.textContent = '';
@@ -46,12 +52,24 @@
         // made the page wider than a phone's window, the phone zoomed the page out to fit, and the window's height,
         // read at that moment to see what room there was, came back more than twice too large)
         im.width = 10; im.height = 10;
-        im.src = list[i][0];
         // (on a slow line the frame is there before the picture: it shows that something is on its way)
-        if (!im.complete) {
+        var later = addr(list[i][0], true);
+        if (later) {
           waiting++;
-          im.addEventListener('load', done);
-          im.addEventListener('error', done);
+          (function (im) {
+            later.then(function (url) {
+              im.addEventListener('load', done);
+              im.addEventListener('error', done);
+              im.src = url;
+            }, done);
+          })(im);
+        } else {
+          im.src = list[i][0];
+          if (!im.complete) {
+            waiting++;
+            im.addEventListener('load', done);
+            im.addEventListener('error', done);
+          }
         }
         mine.push(im);
         card.appendChild(im);
@@ -240,7 +258,10 @@
   if ('IntersectionObserver' in window) {
     var io = new IntersectionObserver(function (entries) {
       for (var j = 0; j < entries.length; j++) if (entries[j].isIntersecting) {
-        for (var q = picsOf(entries[j].target), m = 0; m < q.length; m++) new Image().src = q[m][0];
+        for (var q = picsOf(entries[j].target), m = 0, p; m < q.length; m++) {
+          p = addr(q[m][0], false);
+          if (p) p.catch(function () {}); else new Image().src = q[m][0];
+        }
         io.unobserve(entries[j].target);
       }
     }, { rootMargin: '600px 0px' });
