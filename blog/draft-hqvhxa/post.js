@@ -1,0 +1,276 @@
+/* A post's pictures are not laid out on the page. The words that carry one are underlined, and the picture comes up
+   over them: while the pointer rests there (a mouse), or when they are tapped, clicked or entered, which holds it
+   until the next tap or click, or Escape. Without this script those words are plain links to the picture files.
+   The draft's "picture ideas?" switch lives here too. Nothing is kept between visits. */
+(function () {
+  'use strict';
+  var root = document.documentElement, card = document.createElement('div');
+  var cur = null, held = false, hideT = 0, parkT = 0, lastW = root.clientWidth;
+  card.id = 'peek';
+  card.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(card);
+
+  var mq = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
+  function canHover() { return !mq || mq.matches; }
+  function picOf(t) { return t && t.nodeType === 1 && t.closest ? t.closest('.pic') : null; }
+  // (a picture idea is nothing to a reader until the draft's switch is on)
+  function live(el) { return !!el && (!el.classList.contains('idea') || root.classList.contains('ideas-on')); }
+  function srcOf(el) { return el.getAttribute('data-src') || (el.tagName === 'A' ? el.getAttribute('href') : null); }
+
+  // the pictures some words carry: usually one, sometimes two that come up together, one under the other
+  // (each: address, width, height)
+  function picsOf(el) {
+    var out = [], src = srcOf(el), also = (el.getAttribute('data-also') || '').split(';'), i, p;
+    if (src) out.push([src, +el.getAttribute('data-w') || 4, +el.getAttribute('data-h') || 3]);
+    for (i = 0; src && i < also.length; i++) { p = also[i].split('|'); if (p[0]) out.push([p[0], +p[1] || 4, +p[2] || 3]); }
+    return out;
+  }
+
+  function fill(el) {
+    var list = picsOf(el), say = el.getAttribute('data-say') || '', tag = el.getAttribute('data-tag'), k = say.indexOf(': '), i;
+    card.textContent = '';
+    if (list.length) {
+      var waiting = 0, mine = [];
+      var done = function () {
+        // (the frame stops breathing when the last of its pictures is in; a stale answer for a box since refilled is ignored)
+        if (--waiting <= 0 && mine[0] && mine[0].parentNode === card) card.classList.remove('loading');
+      };
+      card.className = 'photo';
+      for (i = 0; i < list.length; i++) {
+        var im = document.createElement('img');
+        im.alt = '';                     // (what it shows is said in the page itself, for a reader who cannot see it)
+        im.decoding = 'async';
+        im.setAttribute('data-w', list[i][1]);
+        im.setAttribute('data-h', list[i][2]);
+        // (it is given a size before it goes into the page: at its own 1000 px, even for an instant and unseen, it
+        // made the page wider than a phone's window, the phone zoomed the page out to fit, and the window's height,
+        // read at that moment to see what room there was, came back more than twice too large)
+        im.width = 10; im.height = 10;
+        im.src = list[i][0];
+        // (on a slow line the frame is there before the picture: it shows that something is on its way)
+        if (!im.complete) {
+          waiting++;
+          im.addEventListener('load', done);
+          im.addEventListener('error', done);
+        }
+        mine.push(im);
+        card.appendChild(im);
+      }
+      if (waiting) card.classList.add('loading');
+      if (tag) { var t = document.createElement('span'); t.className = 'tag'; t.textContent = tag; card.appendChild(t); }
+    } else {
+      var lab = document.createElement('span'), txt = document.createElement('span');
+      lab.className = 'lab';
+      lab.textContent = k > 0 ? say.slice(0, k) : '';
+      txt.textContent = k > 0 ? say.slice(k + 2) : say;
+      card.className = 'note';
+      if (lab.textContent) card.appendChild(lab);
+      card.appendChild(txt);
+    }
+  }
+
+  // Where it comes up. A picture goes in the empty margin beside the column when the window has one (level with the
+  // words, on the side they are nearer), so that it covers no text. In a narrow window, under the pointer it goes
+  // over the words when there is room there and under them when there is not, as large as that room allows; held
+  // (a tap, a click, Enter) it comes to the middle of the window at its full size, since the next tap puts it away.
+  // Never off the window. At most 440 by 560 px beside the text, 560 px by four fifths of the window in the middle.
+  // Two pictures that come up together are one under the other at the same width, and may take the window's height.
+  // A few words (something to come, an idea) always go just over or under the words they belong to.
+  function place(el, pt) {
+    var rects = el.getClientRects(), r = rects[0], i, ims = card.querySelectorAll('img'), n = ims.length;
+    var vw = root.clientWidth, vh = Math.min(window.innerHeight, root.clientHeight || window.innerHeight), gap = 12, edge = 12, x, y, cw, ch;
+    if (!r) return;
+    var first = rects[0], last = rects[rects.length - 1];
+    if (pt) for (i = 0; i < rects.length; i++) if (pt.y >= rects[i].top - 2 && pt.y <= rects[i].bottom + 2) { r = rects[i]; break; }
+    function put() {
+      card.style.left = Math.round(x + window.pageXOffset) + 'px';
+      card.style.top = Math.round(y + window.pageYOffset) + 'px';
+    }
+    // (every picture W px wide, each as tall as its own shape makes it)
+    function size(W) {
+      for (var j = 0; j < n; j++) {
+        ims[j].width = Math.round(W);
+        ims[j].height = Math.round(W * (+ims[j].getAttribute('data-h') || 3) / (+ims[j].getAttribute('data-w') || 4));
+      }
+    }
+    // (over or under ALL of the words: where they run onto a second line the box must not sit on the other line)
+    var above = first.top - gap - edge, below = vh - last.bottom - gap - edge;
+    card.classList.remove('row');
+    if (n) {
+      // tall: how tall the pictures are together for each px of width; own: the narrowest one's own width (none is
+      // ever drawn larger than it is); rest: what the box holds besides (the gap between two, a line under an idea)
+      var tall = 0, own = 1e9, rest = 0;
+      for (i = 0; i < n; i++) {
+        tall += (+ims[i].getAttribute('data-h') || 3) / (+ims[i].getAttribute('data-w') || 4);
+        own = Math.min(own, +ims[i].getAttribute('data-w') || 4);
+      }
+      size(10);
+      for (i = 0, rest = card.offsetHeight; i < n; i++) rest -= ims[i].height;
+      var W = Math.min(440, own, ((n > 1 ? vh - 2 * edge : Math.min(560, vh - 2 * edge)) - rest) / tall);
+      var colEl = el.closest('article'), col = colEl ? colEl.getBoundingClientRect() : null, side = 28;
+      if (col) {
+        var roomL = col.left - edge - side, roomR = vw - col.right - edge - side;
+        var right = r.left + r.width / 2 >= col.left + col.width / 2, need = Math.min(W, 300);
+        if ((right ? roomR : roomL) < need && (right ? roomL : roomR) >= need) right = !right;
+        var room = right ? roomR : roomL;
+        if (room >= need) {
+          size(Math.min(W, room));
+          cw = card.offsetWidth; ch = card.offsetHeight;
+          x = right ? col.right + side : col.left - side - cw;
+          y = Math.max(edge, Math.min(r.top + r.height / 2 - ch / 2, vh - ch - edge));
+          put();
+          return;
+        }
+      }
+      // No margin. What fits in a box maxH tall: one under the other at most capS wide, or, for two, side by side
+      // (the same height, at most capR wide together) when that shows them larger: in a wide, short space a pair
+      // one under the other came up the size of two stamps.
+      var wide = 0, ownH = 1e9, between = (n - 1) * 6;
+      for (i = 0; i < n; i++) {
+        wide += (+ims[i].getAttribute('data-w') || 4) / (+ims[i].getAttribute('data-h') || 3);
+        ownH = Math.min(ownH, +ims[i].getAttribute('data-h') || 3);
+      }
+      var fit = function (capS, capR, maxH) {
+        var Ws = Math.min(capS, own, (maxH - rest) / tall), Hr = n > 1 ? Math.min(ownH, maxH - (rest - between), (capR - between) / wide) : 0;
+        if (n > 1 && Hr * (+ims[0].getAttribute('data-w') || 4) / (+ims[0].getAttribute('data-h') || 3) > Ws) {
+          card.classList.add('row');
+          for (var j = 0; j < n; j++) {
+            ims[j].height = Math.round(Hr);
+            ims[j].width = Math.round(Hr * (+ims[j].getAttribute('data-w') || 4) / (+ims[j].getAttribute('data-h') || 3));
+          }
+        } else size(Ws);
+      };
+      if (held) {
+        fit(Math.min(560, vw - 2 * edge), Math.min(980, vw - 2 * edge), Math.round(vh * (n > 1 ? 0.92 : 0.8)));
+        cw = card.offsetWidth; ch = card.offsetHeight;
+        x = Math.max(edge, (vw - cw) / 2);
+        y = Math.max(edge, (vh - ch) / 2);
+        put();
+        return;
+      }
+      fit(Math.min(440, vw - 2 * edge), Math.min(760, vw - 2 * edge), Math.min(Math.max(above, below, 150 + rest), Math.round(vh * 0.7)));
+    }
+    cw = card.offsetWidth; ch = card.offsetHeight;
+    var up = above >= ch || (above > below && below < ch);
+    x = Math.max(edge, Math.min(r.left + r.width / 2 - cw / 2, vw - cw - edge));
+    y = Math.max(up ? first.top - gap - ch : last.bottom + gap, edge);
+    put();
+  }
+
+  function show(el, hold, pt) {
+    if (!live(el)) return;
+    clearTimeout(hideT); clearTimeout(parkT);
+    if (cur && cur !== el) { cur.classList.remove('open'); cur.setAttribute('aria-expanded', 'false'); }
+    if (cur !== el || !card.firstChild) { cur = el; fill(el); }
+    held = !!hold;
+    el.classList.add('open');
+    el.setAttribute('aria-expanded', 'true');
+    card.classList.toggle('held', held);
+    root.classList.toggle('peek-held', held);
+    place(el, pt);
+    card.classList.add('on');
+    card.setAttribute('aria-hidden', 'false');
+  }
+  function hide() {
+    clearTimeout(hideT);
+    if (cur) { cur.classList.remove('open'); cur.setAttribute('aria-expanded', 'false'); }
+    cur = null; held = false;
+    card.classList.remove('on');
+    card.classList.remove('held');
+    root.classList.remove('peek-held');
+    card.setAttribute('aria-hidden', 'true');
+    // (once it has faded it is emptied and put back at the page's corner: left where it was, unseen, it could
+    // still make a narrower window scroll sideways)
+    clearTimeout(parkT);
+    parkT = setTimeout(function () { if (!cur) { card.textContent = ''; card.style.left = '0px'; card.style.top = '0px'; } }, 220);
+  }
+
+  // (a pointer that comes to rest on other words that carry a picture gets that picture, held one or not: the
+  // reader has moved on)
+  document.addEventListener('mouseover', function (e) {
+    var el = picOf(e.target);
+    if (!el || !canHover() || !live(el) || (held && cur === el)) return;
+    show(el, false, { x: e.clientX, y: e.clientY });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var el = picOf(e.target);
+    if (!el || held || picOf(e.relatedTarget) === el) return;
+    clearTimeout(hideT);
+    hideT = setTimeout(hide, 90);
+  });
+  // the keyboard: it comes up when the words take the focus, Enter (or Space on the ones that are not links) holds it
+  document.addEventListener('focusin', function (e) {
+    var el = picOf(e.target), kb = true;
+    if (!el || !live(el) || (held && cur === el)) return;
+    try { kb = el.matches(':focus-visible'); } catch (err) { kb = true; }
+    if (kb) show(el, false);
+  });
+  document.addEventListener('focusout', function (e) {
+    var to = e.relatedTarget;
+    if (!picOf(e.target)) return;
+    // (held, it stays while the window merely loses the focus; it goes when the focus moves on to something else in
+    // the page, or it would be left behind out of sight)
+    if (!held || (to && to.nodeType === 1 && !picOf(to) && !(to.closest && to.closest('#peek')))) hide();
+  });
+  document.addEventListener('click', function (e) {
+    var el = picOf(e.target);
+    if (el && live(el)) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;   // (a link opened in a new tab is still a link)
+      e.preventDefault();
+      if (held && cur === el) hide(); else show(el, true, { x: e.clientX, y: e.clientY });
+    } else if (cur) hide();
+  });
+  document.addEventListener('keydown', function (e) {
+    var el = picOf(e.target);
+    if (e.key === 'Escape' || e.key === 'Esc') { if (cur) hide(); return; }
+    if (el && live(el) && el.tagName !== 'A' && (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar')) {
+      e.preventDefault();
+      if (held && cur === el) hide(); else show(el, true);
+    }
+  });
+  // (only a change of width: a phone's address bar sliding away changes the height at every scroll, and the box is
+  // placed in the page, so it needs nothing then)
+  window.addEventListener('resize', function () {
+    var w = root.clientWidth;
+    if (w !== lastW) { lastW = w; hide(); }
+  });
+
+  // a picture is fetched a little before its words come into view, so that it is there when it is asked for
+  var links = document.querySelectorAll('a.pic[href]'), i;
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      for (var j = 0; j < entries.length; j++) if (entries[j].isIntersecting) {
+        for (var q = picsOf(entries[j].target), m = 0; m < q.length; m++) new Image().src = q[m][0];
+        io.unobserve(entries[j].target);
+      }
+    }, { rootMargin: '600px 0px' });
+    for (i = 0; i < links.length; i++) io.observe(links[i]);
+  }
+
+  // words whose picture (or address) is still to come: with this script they answer to a tap and to the keyboard
+  // and say what is to come in the box; without it they are plain words with a tooltip
+  var waits = document.querySelectorAll('.pic.tocome'), all = document.querySelectorAll('.pic');
+  for (i = 0; i < waits.length; i++) {
+    waits[i].setAttribute('role', 'button');
+    waits[i].setAttribute('tabindex', '0');
+    waits[i].removeAttribute('title');
+  }
+  for (i = 0; i < all.length; i++) if (!all[i].classList.contains('idea')) all[i].setAttribute('aria-expanded', 'false');
+
+  // the draft's switch: shows which words could carry more pictures
+  var sw = document.getElementById('ideas-toggle'), ideas = document.querySelectorAll('.pic.idea');
+  function setIdeas(on) {
+    root.classList.toggle('ideas-on', on);
+    if (sw) sw.setAttribute('aria-pressed', on ? 'true' : 'false');
+    for (var j = 0; j < ideas.length; j++) {
+      if (on) { ideas[j].setAttribute('tabindex', '0'); ideas[j].setAttribute('role', 'button'); ideas[j].setAttribute('aria-expanded', 'false'); }
+      else { ideas[j].removeAttribute('tabindex'); ideas[j].removeAttribute('role'); ideas[j].removeAttribute('aria-expanded'); }
+    }
+    if (!on && cur && cur.classList.contains('idea')) hide();
+  }
+  setIdeas(/[?&]ideas\b/.test(window.location.search));
+  if (sw) {
+    sw.hidden = false;                   // (it is of no use without this script, so the page keeps it hidden until here)
+    sw.addEventListener('click', function () { setIdeas(!root.classList.contains('ideas-on')); });
+  }
+})();
