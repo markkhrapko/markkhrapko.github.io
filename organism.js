@@ -174,6 +174,10 @@
     ['sniff',    'comes close, darts back, comes again (0: goes straight in)', 'temperament', 0.0, 1.5, 1],
     ['bored',    'loses interest in a cursor that lies still', 'temperament', 0.0, 2.0, 1],
     ['startle',  'flinches the instant it is frightened (0: as before)', 'temperament', 0.0, 2.0, 1],
+    ['lead',     'how early it darts from a rush (0: only when it is touched; 3: as soon as the hand sets off)', 'temperament', 0.0, 3.0, 1],
+    ['launch',   'how sharply a dart takes off (low: gathers speed gently)', 'temperament', 0.5, 2.0, 1],
+    ['glide',    'a dart is a burst and then a glide (low: a steadier speed)', 'temperament', 0.3, 2.0, 1],
+    ['surge',    'the body follows through a dart: its front first, the rest catching up (0: carried as one)', 'temperament', 0.0, 2.5, 1],
     ['habituate', 'gets used to being rushed, for a while (0: never)', 'temperament', 0.0, 2.0, 1],
     ['explore',  'from far off it explores its way over, only sometimes rushes (0: always straight there)', 'temperament', 0.0, 1.5, 1],
     ['burst',    'rods per click',                     'click', 0.2, 2.0, 1],
@@ -191,7 +195,15 @@
   var SINT = new Float32Array(SN);
   for (var si = 0; si < SN; si++) SINT[si] = Math.sin(si / SK);
 
-  function rnd() { return Math.random(); }
+  // its own run of random numbers, begun from the browser's: the unseen rehearsal draws from it and then winds it
+  // back (rehearseEnd), so the creature that appears is the one that would have appeared without it
+  var rndS = (Math.random() * 4294967296) >>> 0;
+  function rnd() {
+    rndS = (rndS + 0x6D2B79F5) | 0;
+    var t = Math.imul(rndS ^ (rndS >>> 15), 1 | rndS);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function sstep(a, b, v) {
     var t = (v - a) / (b - a);
@@ -447,21 +459,80 @@
   // (dial "startle") the flinch: it jumps with a fright and is over in half a second. It goes by a quicker read of
   // the pointer's speed (the last two frames together) than the smooth one everything gentle uses
   var startle = 0, qvX = 0, qvY = 0, qsX = 0, qsY = 0, qsDt = 0, qp1 = 0, qp2 = 0;
-  /* ...and the dart: a lizard's start. The moment something rushes it, it is somewhere else: most of the distance
-     in about a tenth of a second, a dead stop, and then it comes a little of the way back. The whole creature is
-     moved as one (anchor, pods and rods), so nothing is left behind however fast it goes. dartQ: what is left of
-     the dart; back: what is left of the easing back; dartD: this frame's step; dartK: how lately it darted. */
+  /* ...and the dart: a fish's start. A burst and then a glide, and afterwards it comes a little of the way back.
+     The dart is the path of its leading side; the rest of it follows through (dartWave), each part making the same
+     journey, so nothing is left behind however fast it goes. dartQ: what is left of the dart; back: what is left of
+     the easing back; dartD: this frame's step; dartK: how lately it darted. */
   var dartQx = 0, dartQy = 0, backX = 0, backY = 0, dartDX = 0, dartDY = 0, dartAge = 9, dartK = 0;
-  /* Nothing it does starts at full speed. The leap is a critically damped move to where it is going (dartV: how
-     fast it is going now): it gathers speed over a few hundredths of a second, is fastest about a sixteenth of a
-     second in, and glides to a stop, the way a fish darts. The easing back afterwards is the same kind of move,
-     slower (backP: owed back, not yet begun). stS, fearS: the flinch and the fright as the body shows them, eased,
-     so it never changes size or brightness in one frame. */
+  /* Nothing it does starts at full speed (dartV: how fast the dart is going now; see the burst and the glide in
+     brain()). The easing back afterwards is a critically damped move (backP: owed back, not yet begun). stS, fearS:
+     the flinch and the fright as the body shows them, eased, so it never changes size or brightness in one frame. */
   var dartVx = 0, dartVy = 0, backVx = 0, backVy = 0, backPx = 0, backPy = 0;
   var dartGiven = 0, dartInX = 0, dartInY = 0;      // how far this fright has sent it so far; what it has been sent but not yet begun on
   var urg = 0;                                      // how soon the thing it saw coming would have been on it (1: at once)
+  var dartSide = 0;                                 // which way round a dart goes when the screen's edge is close ahead (0: not chosen yet; 2: neither)
+  var dartCap = 1e9;                                // px of path the dart may still take once it has met an edge (1e9: it has met none)
+  var dartPlan = false, escLock = 0;                // this dart has looked where it is going (planWay); s for which the way it then chose stands
+  var LEAD_S = 0.08;                                // (dial "lead") s before a rush would reach its edge that it takes fright, at 1
   var avX = 0, avY = 0;                             // the pointer's velocity averaged over about an eighth of a second
   var spQ = 0, spV = 0;                    // scratch: what springStep() returns
+  var GL_K1 = 6.0, GL_K2 = 0.0055;         // (dial "glide") the glide's drag: speed with r px still to go is (K1/K2)(e^(K2 r) - 1)
+  var GL_TB = 0.065, GL_AMAX = 70000;      // (dial "launch") the burst: s it takes to come up to speed; and the most it may gain, px/s per s
+  var dartT = 9, dartGone = 0;             // s since this dart set off from rest; how far it has come since
+  var GL_DREF = 240;                       // the length of dart the glide's drag is written for: a whole fright at 1440 x 900
+
+  /* (dial "surge") A dart does not carry the body as a picture is slid across a table: the body follows through.
+     The dart is the path of its leading side. Every lobe then goes that same path a moment later, the later the
+     further back it lay when the dart began (up to SURGE_S at the rear, at 1), and every rod goes with the lobes
+     that hold it (their steps, weighed as the lobes weigh on it: a rod on its own schedule runs into the rim of
+     the lobe it is in, and piles up there as a bright line). So it draws out as it gathers speed, bends through a
+     turn the way a fish does, and closes up again as it slows; and nothing is left behind, because each part
+     makes exactly the journey the front made.
+     dCum: where the dart has taken the anchor (a running sum: only differences are used); dH*: that, frame by
+     frame; dTab[j]: this frame's step for a part that is j/DJ of the longest delay behind, dPrv[j]: where that
+     part has got to; PDLY: each pod's place in the queue (0: with the front; DJ: last), taken when a dart begins
+     (dLatch) along its direction then (dAx*); PST: a pod's step this frame; PLG: how far it still is behind. */
+  var SURGE_S = 0.022, DH_N = 64, DJ = 8, DJ1 = DJ - 1;
+  var dHT = new Float64Array(DH_N), dHX = new Float32Array(DH_N), dHY = new Float32Array(DH_N), dHi = 0, dHn = 0;   // (the times in full precision: simT only grows, and as a float32 it would no longer tell two frames apart after most of a day in view)
+  var dCumX = 0, dCumY = 0, dWave = 0, dWaveOn = false, dLatch = false, dSpan = 0;
+  var dTabX = new Float32Array(DJ + 1), dTabY = new Float32Array(DJ + 1), dPrvX = new Float32Array(DJ + 1), dPrvY = new Float32Array(DJ + 1);
+  var dAxX = 1, dAxY = 0, dAxCX = 0, dAxCY = 0, dAxI = 0.003;
+  var PDLY = new Float32Array(KP), PLGX = new Float32Array(KP), PLGY = new Float32Array(KP), PSTX = new Float32Array(KP), PSTY = new Float32Array(KP);
+  function dartWave(dt) {
+    var j, k;
+    if (dartDX !== 0 || dartDY !== 0) {
+      if (dWave <= 0) {
+        // a new dart: everything had caught up, the record starts afresh and each part takes its place in the queue
+        for (j = 0; j <= DJ; j++) { dPrvX[j] = dCumX; dPrvY[j] = dCumY; }
+        dHT[0] = simT - dt; dHX[0] = dCumX; dHY[0] = dCumY; dHn = 1; dHi = 1;
+        var dl = Math.sqrt(dartDX * dartDX + dartDY * dartDY) + 1e-9;
+        dAxX = dartDX / dl; dAxY = dartDY / dl; dAxCX = repX; dAxCY = repY; dAxI = 1 / (2.3 * bodyR);
+        dSpan = SURGE_S * T.surge; dLatch = true;
+      }
+      dCumX += dartDX; dCumY += dartDY;
+      dWave = dSpan + 0.08;
+    }
+    dWaveOn = dWave > 0;
+    if (!dWaveOn) return;
+    dWave -= dt;
+    dHT[dHi] = simT; dHX[dHi] = dCumX; dHY[dHi] = dCumY; dHi = dHi + 1 < DH_N ? dHi + 1 : 0; if (dHn < DH_N) dHn++;
+    var newest = dHi > 0 ? dHi - 1 : DH_N - 1;
+    for (j = 0; j <= DJ; j++) {
+      var tq = simT - dSpan * j / DJ, cx = dCumX, cy = dCumY, i1 = newest;
+      for (k = 1; k < dHn; k++) {                  // back through the record to the two frames either side of that moment
+        var i0 = i1 > 0 ? i1 - 1 : DH_N - 1;
+        if (dHT[i0] <= tq) {
+          var hd = dHT[i1] - dHT[i0], w = hd > 1e-6 ? (tq - dHT[i0]) / hd : 1;      // (two records at one moment: the newer as it stands)
+          if (w > 1) w = 1;
+          cx = dHX[i0] + (dHX[i1] - dHX[i0]) * w; cy = dHY[i0] + (dHY[i1] - dHY[i0]) * w;
+          break;
+        }
+        cx = dHX[i0]; cy = dHY[i0];                // (older than the record: where the record begins)
+        i1 = i0;
+      }
+      dTabX[j] = cx - dPrvX[j]; dTabY[j] = cy - dPrvY[j]; dPrvX[j] = cx; dPrvY[j] = cy;
+    }
+  }
   var stS = 0, fearS = 0;
   var hab = 0, hbPeak = 0, hbT = 9, hbCalm = -1, hbS = 1, hbV = 0, hbV0 = 0, hbBreak = 0, hbE = 1;     // (dial "habituate") see brain()
   var stHot = 0, tkHot = 0;                // how lately a fast pass reached the body (it lights what it strikes less); ...or came at all
@@ -621,20 +692,31 @@
       lean *= sstep(0.3 * U, 0.85 * U, Math.sqrt(lx0 * lx0 + ly0 * ly0));     // not when it already sits in the middle
     }
     var mS = 0, mX = 0, mY = 0, qx = 0, qy = 0;
-    // (dial "startle") the leap: the pods are moved with the anchor; while it is fast those in front lead a little
-    // and those behind trail (and are slower to catch up), so it stretches along its way and gathers again
-    var dFastNow = 0, dux = 0, duy = 0;
-    if ((dartDX !== 0 || dartDY !== 0) && !podSnap) {
-      var dtvx = dartDX / dt, dtvy = dartDY / dt;
-      var dsp = Math.sqrt(dtvx * dtvx + dtvy * dtvy) + 1e-3;
-      dFastNow = sstep(150, 600, dsp); dux = dtvx / dsp; duy = dtvy / dsp;
-      var dLead = 0.4 * dFastNow;
-      for (k = 0; k < KB; k++) {
-        var pj = ((PDX[k] - ancX) * dux + (PDY[k] - ancY) * duy) / U;
-        var pk = 1 + dLead * (pj < -1 ? -1 : pj > 1 ? 1 : pj);
-        PDX[k] += dartDX * pk; PDY[k] += dartDY * pk;
+    // (dial "surge") the dart: each pod goes the way the leading side went, the later the further back it lay when
+    // the dart began (dartWave); and until it has caught up, where it is making for lies that much behind as well
+    if (dWaveOn && !podSnap) {
+      if (dLatch) {
+        // the queue: the pod furthest forward along the dart goes with the leading side, the one furthest back last
+        var pjA = 1e9, pjB = -1e9;
+        for (k = 0; k < KB; k++) {
+          var pj = (PDX[k] - dAxCX) * dAxX + (PDY[k] - dAxCY) * dAxY;
+          PDLY[k] = pj; if (pj < pjA) pjA = pj; if (pj > pjB) pjB = pj;
+        }
+        // (the near side does not wait for the wave to reach it: it draws in at once, as a thing pulls away from
+        // what is about to touch it; so the last to go is what lies just behind the middle)
+        var pjI = 1 / (pjB - pjA + 1e-3), pu;
+        for (k = 0; k < KB; k++) { pu = (pjB - PDLY[k]) * pjI; PDLY[k] = (pu < 0.7 ? pu * (1 / 0.7) : 1 - (pu - 0.7) * (0.8 / 0.3)) * DJ; }
+        dLatch = false;
       }
-    }
+      for (k = 0; k < KB; k++) {
+        var pq = PDLY[k], pj0 = pq | 0;
+        if (pj0 > DJ1) pj0 = DJ1;
+        var pw = pq - pj0;
+        var psx = dTabX[pj0] + (dTabX[pj0 + 1] - dTabX[pj0]) * pw, psy = dTabY[pj0] + (dTabY[pj0 + 1] - dTabY[pj0]) * pw;
+        PDX[k] += psx; PDY[k] += psy; PSTX[k] = psx; PSTY[k] = psy;
+        PLGX[k] = dCumX - (dPrvX[pj0] + (dPrvX[pj0 + 1] - dPrvX[pj0]) * pw); PLGY[k] = dCumY - (dPrvY[pj0] + (dPrvY[pj0 + 1] - dPrvY[pj0]) * pw);
+      }
+    } else for (k = 0; k < KB; k++) { PLGX[k] = 0; PLGY[k] = 0; PSTX[k] = 0; PSTY[k] = 0; }
     for (k = 0; k < KB; k++) {
       var tx = tgX[k], ty = tgY[k], gs = 1;
       if (gathering) {
@@ -656,14 +738,19 @@
         otx = rx / rd * mag; oty = ry / rd * mag;
       }
       pOX[k] += (otx - pOX[k]) * kLean; pOY[k] += (oty - pOY[k]) * kLean;
-      tx += pOX[k]; ty += pOY[k];
+      tx += pOX[k] - PLGX[k]; ty += pOY[k] - PLGY[k];
+      if (!gathering) {
+        // (the screen's edge is a wall to its lobes as well: one that would reach out past it lies up against it,
+        // so that a dart which ends at the edge does not carry a third of the body off the screen)
+        var pwe = PRD[k] * 0.92;
+        if (W > 2 * pwe) { if (tx < pwe) tx = pwe; else if (tx > W - pwe) tx = W - pwe; }
+        if (H > 2 * pwe) { if (ty < pwe) ty = pwe; else if (ty > H - pwe) ty = H - pwe; }
+      }
       var px0 = PDX[k], py0 = PDY[k];
       if (podSnap || px0 !== px0 || py0 !== py0) {
         PDX[k] = tx; PDY[k] = ty; PUX[k] = PUY[k] = 0;
       } else {
-        var trl = 0;
-        if (dFastNow > 0) { trl = -((px0 - ancX) * dux + (py0 - ancY) * duy) / U; trl = trl < 0 ? 0 : trl > 1 ? 1 : trl; }
-        var kf = 1 - Math.exp(-dt / (tgT[k] * (1 - 0.3 * fear) * (1 - 0.25 * stt) * (1 + 1.5 * dFastNow * trl)));
+        var kf = 1 - Math.exp(-dt / (tgT[k] * (1 - 0.3 * fear) * (1 - 0.25 * stt)));
         var nx = px0 + (tx - px0) * kf, ny = py0 + (ty - py0) * kf;
         var ux = (nx - px0) / dt, uy = (ny - py0) / dt;
         var um = ux * ux + uy * uy;
@@ -743,6 +830,14 @@
     return F;
   }
 
+  // how far the body reaches from (cx, cy) in the direction (ux, uy): out to where its field falls to the rim's
+  // value. A lobe held out that way counts (it is what a thing coming from there reaches first)
+  function reachToward(cx, cy, ux, uy) {
+    var U = bodyR, t;
+    for (t = 2.5; t > 0.55; t -= 0.1) if (fieldAt(cx + ux * t * U, cy + uy * t * U) > F_B) return (t + 0.05) * U;
+    return 0.55 * U;
+  }
+
   // how close to an edge the centre is allowed to rest (a soft wall pushes back inside this)
   function wallMargin() { return Math.min(bodyR * 1.43 + 28, W * 0.45, H * 0.45); }
 
@@ -784,12 +879,43 @@
     wpX = bx; wpY = by;
   }
 
+  var wallUp = true;      // the wall the last rayRoom / dartRoom met runs up and down (a side of the screen or of the photos); false: across
   function rayRoom(ex, ey, m) {
     if (m === undefined) m = bodyR * 0.6;
     var tx = ex > 1e-4 ? (W - m - ancX) / ex : ex < -1e-4 ? (m - ancX) / ex : 1e9;
     var ty = ey > 1e-4 ? (H - m - ancY) / ey : ey < -1e-4 ? (m - ancY) / ey : 1e9;
     var t = tx < ty ? tx : ty;
+    wallUp = tx < ty;
     return t < 0 ? 0 : t;
+  }
+
+  // is that point in behind the photos? (their box, grown by m)
+  function inPhotos(x, y, m) {
+    if (obsN <= obsTextN) return false;
+    var i = obsTextN * 4;
+    return x > obsR[i] - m && x < obsR[i + 2] + m && y > obsR[i + 1] - m && y < obsR[i + 3] + m;
+  }
+
+  // room for a dart that way: as far as the screen's edge (rayRoom), and the photos count as glass too. Their box,
+  // grown by most of a body: from inside that, a way that leads further in has no room at all; along them, or out, is free
+  function dartRoom(ex, ey, m) {
+    var t = rayRoom(ex, ey, m);
+    if (obsN > obsTextN) {
+      var i = obsTextN * 4, pm = bodyR * 0.7, l = obsR[i] - pm, tp = obsR[i + 1] - pm, r = obsR[i + 2] + pm, b = obsR[i + 3] + pm;
+      if (ancX > l && ancX < r && ancY > tp && ancY < b) {
+        var dl = ancX - l, dr = r - ancX, du = ancY - tp, db = b - ancY, mn = Math.min(dl, dr, du, db);
+        var nx = mn === dl ? -1 : mn === dr ? 1 : 0, ny = nx !== 0 ? 0 : mn === du ? -1 : 1;
+        if (ex * nx + ey * ny <= -0.2) { wallUp = nx !== 0; return 0; }
+      } else {
+        var t0 = -1e9, t1 = 1e9, a, c, sw, up = true;
+        if (ex > 1e-4 || ex < -1e-4) { a = (l - ancX) / ex; c = (r - ancX) / ex; if (a > c) { sw = a; a = c; c = sw; } if (a > t0) t0 = a; if (c < t1) t1 = c; }
+        else if (ancX <= l || ancX >= r) return t;
+        if (ey > 1e-4 || ey < -1e-4) { a = (tp - ancY) / ey; c = (b - ancY) / ey; if (a > c) { sw = a; a = c; c = sw; } if (a > t0) { t0 = a; up = false; } if (c < t1) t1 = c; }
+        else if (ancY <= tp || ancY >= b) return t;
+        if (t0 <= t1 && t0 >= 0 && t0 < t) { t = t0; wallUp = up; }
+      }
+    }
+    return t;
   }
 
   // (dial "startle") the way a dart goes: the way it wants (wx, wy: directly away) if there is room that way and
@@ -813,6 +939,47 @@
     var b = DART_ANG[bestI], cb = Math.cos(b), sb = Math.sin(b);
     escTX = wx * cb - wy * sb; escTY = wy * cb + wx * sb;
     if (fresh) { escAge = 0; escSpin = rayRoom(-escTY, escTX) > rayRoom(escTY, -escTX) ? 1 : -1; }
+  }
+
+  // (dial "startle") A real fright looks where it is going before it sets off. Where it lives, between the photos and
+  // the screen's edge, most ways it could dart have a wall close ahead: the photos (glass to it) or the edge.
+  // - If the way it means to go, and on along that wall the way it would turn, is a dead end (a corner), it goes the
+  //   other way along the wall from the start, when that way is open; and when the thing is right on it, so that no
+  //   way is toward the thing, straight back the other way if that is open.
+  // - Otherwise it goes the way it means to, but with the wall close ahead it sets off partly along the wall
+  //   already, the more the closer the wall is (right at the wall: along it), so that the turn is not all made at
+  //   the wall; with a body's radius of room ahead it sets off straight and curves as it comes to the wall (brain).
+  // want: how far a whole fright sends it; onIt: the pointer is on the body
+  var PLAN_M = 0.95;
+  function planWay(want, onIt) {
+    var el = Math.sqrt(escX * escX + escY * escY);
+    if (el < 0.3) return;
+    var ex = escX / el, ey = escY / el, m = bodyR * PLAN_M;
+    var rA = dartRoom(ex, ey, m), up = wallUp;
+    if (rA >= want) return;
+    var tx = up ? 0 : 1, ty = up ? 1 : 0, along = ex * tx + ey * ty, al = along < 0 ? -along : along;
+    var ra = dartRoom(tx, ty, m), rb = dartRoom(-tx, -ty, m);
+    // (the way it would turn along the wall: square on to it, the longer way; otherwise the way it is heading.
+    // What that way holds once it has come to the wall; and the other way)
+    var sq = al < 0.35, sg = sq ? (ra >= rb ? 1 : -1) : along > 0 ? 1 : -1;
+    var rh = sg > 0 ? ra : rb, ro = sq ? 0 : sg > 0 ? rb : ra;
+    if (!sq) { rh -= al * rA; if (rh < 0) rh = 0; }
+    var pathA = rA + 0.85 * rh, bx, by, bl;
+    if (pathA < 0.8 * want) {
+      if (0.85 * ro > 1.3 * pathA) {
+        // (the other way along the wall, leaning a little off it)
+        bx = -sg * tx + 0.15 * (up ? (ex > 0 ? -1 : 1) : 0); by = -sg * ty + 0.15 * (up ? 0 : (ey > 0 ? -1 : 1));
+        bl = Math.sqrt(bx * bx + by * by);
+        escTX = escX = bx / bl; escTY = escY = by / bl; escLock = 0.7;
+        return;
+      }
+      if (onIt && dartRoom(-ex, -ey, m) > 1.3 * pathA) { escTX = escX = -ex; escTY = escY = -ey; escLock = 0.7; return; }
+    }
+    var w = sstep(0.25 * bodyR, bodyR, rA);
+    if (w < 0.98) {
+      bx = ex * w + sg * tx * (1 - w); by = ey * w + sg * ty * (1 - w); bl = Math.sqrt(bx * bx + by * by);
+      if (bl > 0.05) { escTX = escX = bx / bl; escTY = escY = by / bl; escLock = 0.7; }
+    }
   }
 
   // an animal picks an escape route once; after that it is all forces
@@ -961,8 +1128,7 @@
     var threat = 0, toward = 0;
     urg *= Math.exp(-dt / 0.3);                              // how nearly on it the thing was when it was last seen coming
     // (dial "startle") what frightens it is what frightened it before, but it is felt sooner: the quick read of the
-    // pointer's speed counts as well as the smooth one. (It does not see a charge coming from across the screen:
-    // then it would be gone before the cursor arrived, and the cursor is meant to reach it)
+    // pointer's speed counts as well as the smooth one
     var stl = T.startle > 1 ? 1 : T.startle;
     var vth = vfast, tvx = ptr.vx, tvy = ptr.vy;
     var qv = Math.sqrt(qvX * qvX + qvY * qvY) * stl;
@@ -973,18 +1139,30 @@
       var er = edge / (2.2 * R);
       var nearK = 1 / (1 + er * er), loom = 0;
       var szK = R * (1 / 128); szK = szK > 1 ? 1 : szK < 0.5 ? 0.5 : szK;      // on a small body (a phone) "too fast" is slower
-      if (stl > 0 && closing > 0) {
-        // (dial "startle") it sees it coming. Something aimed at it that will be on it within a third of a second
-        // is as near as makes no difference, wherever on the screen it still is: that is what lets it be gone
-        // before the thing arrives
-        var miss = Math.abs(tvx * dyp - tvy * dxp) / (vth + 1), ttc = edge / closing;
-        loom = (1 - sstep(0.16, 0.42, ttc)) * (1 - sstep(1.0 * R, 1.7 * R, miss)) * stl;
-        // (seen coming, it does not wait for the thing to be at its fastest. There is a speed that is too fast:
-        // about 1100 px/s is still a stroke, by about 1650 px/s it is off, at his "skittish" setting of 0.5)
-        loom *= sstep(560 * szK, 820 * szK, closing * T.skittish);
-        var urgN = (1 - sstep(0.08, 0.25, ttc)) * loom; if (urgN > urg) urg = urgN;
+      // (dial "lead") WHEN a thing that is coming frightens it: not when the hand sets off, but when the thing is
+      // about to arrive. arrK is 1 once it will be at the body's edge within the lead time at the speed it is closing
+      // (LEAD_S: a few frames, about the least it needs to be out of the way), and 0 until it is nearly that close.
+      // Before that it shows nothing at all: no flinch, no lean, no drawing in at something that is still far off
+      var arrK = nearK;
+      if (stl > 0) {
+        // (its edge on the side the thing is coming from: a lobe it is holding out that way is reached first)
+        var edgeA = edge;
+        if (closing > 200 && dp < 4 * R) { edgeA = dp - reachToward(cX, cY, -dxp / dp, -dyp / dp); if (edgeA > edge) edgeA = edge; if (edgeA < 0) edgeA = 0; }
+        // (how fast it is coming NOW: the quick read falls the moment a hand begins to pull up, the smooth one is a
+        // twentieth of a second behind; a hand that stops short has not arrived, however fast it set off)
+        var cNow = closing + ((qvX * dxp + qvY * dyp) / dp - closing) * stl;
+        if (cNow > closing) cNow = closing;
+        var arr = edgeA - (cNow > 0 ? cNow : 0) * LEAD_S * T.lead;            // how far it still has to come, less the lead
+        arrK += (1 - sstep(0, 0.3 * R, arr) - nearK) * stl;
       }
-      var tOut = pOn && closing > 0 ? sstep(420, 1500, closing * T.skittish) * nearK * (1 - 0.4 * inside) : 0;
+      if (stl > 0 && closing > 0) {
+        // (dial "startle") something fast and aimed at it, about to arrive. There is a speed that is too fast:
+        // about 1100 px/s is still a stroke, by about 1650 px/s it is off, at his "skittish" setting of 0.5
+        var miss = Math.abs(tvx * dyp - tvy * dxp) / (vth + 1);
+        loom = arrK * (1 - sstep(1.1 * R, 2.1 * R, miss)) * stl * sstep(560 * szK, 820 * szK, closing * T.skittish);
+        if (loom > urg) urg = loom;
+      }
+      var tOut = pOn && closing > 0 ? sstep(420, 1500, closing * T.skittish) * arrK * (1 - 0.4 * inside) : 0;
       var loomIn = loom * (1 - 0.4 * inside); if (loomIn > tOut) tOut = loomIn;
       var tIn = pOn ? sstep(950, 2300, vth * T.skittish) * inside : 0;
       if (pOn && stl > 0) {
@@ -999,7 +1177,7 @@
         // (what it is used to is rushes about this fast, hbV. One clearly faster gets through: half as fast again
         // begins to, twice as fast wholly, and it then minds the rest more again)
         if (hbPeak < 0.06) hbV0 = hbV;                         // (a new rush: judged against the ones before it)
-        var hbG = hbV0 > 0 ? sstep(1.35, 2.0, vth / hbV0) : 0;
+        var hbG = hbV0 > 0 && threat > 0.2 ? sstep(1.35, 2.0, vth / hbV0) : 0;      // (only a rush at it counts, not a flick away)
         if (hbG > hbBreak) hbBreak = hbG;
         if (hbBreak > 0.5 && (hbCalm >= 0 || hab > 0.5)) { hbCalm = -1; hab = 0.5; hbT = 0; }
         if (hbCalm < 0 && threat > 0.2 && vth > hbV) hbV = vth;
@@ -1032,7 +1210,7 @@
     var hbNow = T.habituate > 0 ? (hbCalm >= 0 ? sstep(3.5, 8, hbCalm) : 1 - hab) : 1;
     hbS += (hbNow - hbS) * (1 - Math.exp(-dt / 0.35));
     if (!(pSee && vth > 200)) hbE = hbS + (1 - hbS) * hbBreak;
-    escAge += dt;
+    escAge += dt; if (escLock > 0) escLock -= dt;
     if (rise > 0.003 && pSee && vth > 200) {
       var away = sstep(0.2 * R, 0.8 * R, dp);
       var ivf = 1 / (vth + 1e-3);
@@ -1046,7 +1224,7 @@
         // counts, not the last two frames of it), and away from where the thing is when it is not coming straight
         // at it; if the thing is going the other way, simply away from it. No stepping aside, no curve. Chosen
         // when the fright begins and trued up over its first tenth of a second, as the direction becomes plain
-        if (f0 < 0.1 || escAge < 0.1 || escAge > 0.7) {
+        if ((f0 < 0.1 || escAge < 0.1 || escAge > 0.7) && escLock <= 0) {
           var avl = Math.sqrt(avX * avX + avY * avY);
           var hx = avl > 80 ? avX / avl : tvx * ivf, hy = avl > 80 ? avY / avl : tvy * ivf;
           var wx = hx * (tw * (1 - 0.4 * away) - 0.6 * (1 - tw) * (1 - away)) + dxp / dp * away * (0.4 + 0.6 * (1 - tw));
@@ -1098,50 +1276,169 @@
       startle += rise * 1.7 * T.startle * (0.3 + 0.7 * hbE); if (startle > 1) startle = 1;
       if (pSee && vth > 200 && ptrHold > f0 && dGoal > dartGiven) {
         var dj = dGoal - dartGiven; dartGiven = dGoal;
-        dartInX += escX * dj; dartInY += escY * dj;
-        backPx -= escX * dj * 0.25; backPy -= escY * dj * 0.25;
+        if (dartAge > 0.2) dartPlan = false;                 // (a new dart)
+        if (!dartPlan && dj > 0.35 * R) {
+          // (how far a whole fright would send it from here: what it plans for)
+          dartPlan = true;
+          planWay(R * (0.7 + 0.28 * T.flee) * (1 / 1.176) * T.startle * 2 * (hbE > 1 ? 1 : hbE), dp < 0.7 * R);
+        }
+        // (the way it means to go; but once it is running along a wall, more fright sends it further the way it is going)
+        var djx = escX, djy = escY, djl = dartQx * dartQx + dartQy * dartQy;
+        if ((dartSide === 1 || dartSide === -1) && djl > 64) { djl = 1 / Math.sqrt(djl); djx = dartQx * djl; djy = dartQy * djl; }
+        dartInX += djx * dj; dartInY += djy * dj;
+        backPx -= djx * dj * 0.25; backPy -= djy * dj * 0.25;
         var bpl = backPx * backPx + backPy * backPy, bpM = 0.6 * R;
         if (bpl > bpM * bpM) { bpl = bpM / Math.sqrt(bpl); backPx *= bpl; backPy *= bpl; }
         backX = backY = 0;                                   // (an easing back that was under way is let go)
         var dkT = sstep(0.1, 0.3, fear); if (dartK < dkT) dartK = dkT;
+        if (dartAge > 0.2 || dj > 0.35 * R) { dartSide = 0; dartCap = 1e9; }  // (a new dart chooses its own way round an edge; so does a real fright on top of a twitch)
         dartAge = 0;
       }
     }
     if (dartInX !== 0 || dartInY !== 0) {
-      // what it has been sent reaches it over a few hundredths of a second: even the start of the dart has no edge
-      var kIn = 1 - Math.exp(-dt / 0.035), dix = dartInX * kIn, diy = dartInY * kIn;
+      // what it has been sent reaches it over a hundredth of a second or so, and its speed then takes a couple more
+      // to build (the attack, below): the start is a kick, but it is not a jump
+      if (dartQx === 0 && dartQy === 0 && dartVx === 0 && dartVy === 0) { dartT = 0; dartGone = 0; }     // (from rest: a new dart)
+      var kIn = 1 - Math.exp(-dt * T.launch / 0.012), dix = dartInX * kIn, diy = dartInY * kIn;
       dartInX -= dix; dartInY -= diy; dartQx += dix; dartQy += diy;
       if (dartInX * dartInX + dartInY * dartInY < 0.01) { dartQx += dartInX; dartQy += dartInY; dartInX = dartInY = 0; }
     }
     dartDX = dartDY = 0;
     if (dartQx !== 0 || dartQy !== 0 || dartVx !== 0 || dartVy !== 0) {
-      // no further than a safe distance; and where the edge of the screen is close ahead it veers along it, toward
-      // the side with more room, as a fish does at the glass, rather than stopping there
+      // no further than a safe distance; and where the edge of the screen, or the photos, are close ahead it veers
+      // along them, toward the side with more room, as a fish does at the glass, rather than stopping there or
+      // going in behind the photos
       var dql = Math.sqrt(dartQx * dartQx + dartQy * dartQy);
       if (dql > 1) {
         if (dql > 2.8 * R) { dartQx *= 2.8 * R / dql; dartQy *= 2.8 * R / dql; dql = 2.8 * R; }
-        var dqx = dartQx / dql, dqy = dartQy / dql, dRm = rayRoom(dqx, dqy, R * 0.95);
-        if (dRm < dql && dRm < 0.9 * R) {
-          var dRa = rayRoom(dqx * 0.955 - dqy * 0.296, dqy * 0.955 + dqx * 0.296, R * 0.95);
-          var dRb = rayRoom(dqx * 0.955 + dqy * 0.296, dqy * 0.955 - dqx * 0.296, R * 0.95);
-          var dth = (dRa >= dRb ? 1 : -1) * 22 * (1 - dRm / (0.9 * R)) * dt;
-          dth = dth > 0.5 ? 0.5 : dth < -0.5 ? -0.5 : dth;
-          var dcs = Math.cos(dth), dsn = Math.sin(dth), drx = dartQx * dcs - dartQy * dsn;
-          dartQy = dartQy * dcs + dartQx * dsn; dartQx = drx;
-          drx = dartVx * dcs - dartVy * dsn; dartVy = dartVy * dcs + dartVx * dsn; dartVx = drx;
+        var dqx = dartQx / dql, dqy = dartQy / dql, dRm = dartRoom(dqx, dqy, R * 0.95), dUp = wallUp;
+        // (where there is not the room for all of it, in a phone's band or a corner, it goes as far as there is room
+        // ahead and along the wall, and comes to rest there as gently as it would have anyway, instead of running
+        // into the edge at full speed)
+        if (dql > dartCap) { dartQx *= dartCap / dql; dartQy *= dartCap / dql; dql = dartCap; }
+        // (the faster it is going the sooner it has to begin its turn: it has the glass in view an eighth of a second
+        // ahead, as a fish has, and so runs along it instead of into it)
+        var dZone = Math.sqrt(dartVx * dartVx + dartVy * dartVy) * 0.13;
+        if (dZone < 0.9 * R) dZone = 0.9 * R;
+        if (dRm < dql && dRm < dZone) {
+          if (dartSide === 0) {
+            // which way round is chosen once for the dart (chosen afresh every frame, it could be swung back the way
+            // it came once it was up against the edge). The wall ahead runs up and down or across (dUp); along it
+            // there are two ways. Square on to it, it takes the one with more room; otherwise the one it is already
+            // heading (whether that is a dead end was looked at before it set off: planWay). Not a way that leads in
+            // behind the photos or onto the text; with both ways shut it pulls up where it is
+            var dTx = dUp ? 0 : 1, dTy = dUp ? 1 : 0;
+            var dRa = dartRoom(dTx, dTy, R * 0.95), dRb = dartRoom(-dTx, -dTy, R * 0.95);
+            var dAl = dqx * dTx + dqy * dTy, dSq = dAl > -0.35 && dAl < 0.35;
+            var dPk = dSq ? (dRa >= dRb ? 1 : -1) : dAl > 0 ? 1 : -1, dRh = dPk === 1 ? dRa : dRb;
+            // (coming at the wall on the slant, some of the room along it is used up by the time it gets there)
+            if (!dSq) { dRh -= (dAl > 0 ? dAl : -dAl) * dRm; if (dRh < 0) dRh = 0; }
+            var dME = R * 0.85;
+            var dOa = openness(clamp(ancX + dTx * 1.5 * R, dME, W - dME), clamp(ancY + dTy * 1.5 * R, dME, H - dME), false);
+            var dOb = openness(clamp(ancX - dTx * 1.5 * R, dME, W - dME), clamp(ancY - dTy * 1.5 * R, dME, H - dME), false);
+            if (dOa < -0.2 && dOb >= -0.2 && dPk === 1) { dPk = -1; dRh = dRb; } else if (dOb < -0.2 && dOa >= -0.2 && dPk === -1) { dPk = 1; dRh = dRa; }
+            // (how far it can go from here: what room there is ahead, and most of what there is along the wall the way
+            // it will turn. Worked out here, once, while it is still heading at the wall; counted down as it goes)
+            dartCap = dRm + 0.85 * dRh;
+            if (dartCap < 0.25 * R) dartCap = 0.25 * R;
+            if (dql > dartCap) { dartQx *= dartCap / dql; dartQy *= dartCap / dql; dql = dartCap; }
+            // (the turn is the short way round to that heading)
+            dartSide = (dqx * dTy - dqy * dTx) * dPk >= 0 ? 1 : -1;
+            if (dOa < -0.2 && dOb < -0.2) dartSide = 2;
+          }
+          if (dartSide === 2) { var dCut = Math.exp(-dt / 0.06); dartQx *= dCut; dartQy *= dCut; }
+          else {
+            // (the turn is the arc that brings it round to run along the wall just as it gets there: spread over the
+            // whole run-up, each step turning it by that step's share, instead of being made at the wall in a frame)
+            var dCo = dUp ? dqy : dqx; if (dCo < 0) dCo = -dCo;                 // (how nearly along the wall it is heading)
+            var dSi = 1 - dCo * dCo, dRad = dRm * (dSi > 0 ? Math.sqrt(dSi) : 0) / (1 - dCo + 1e-3);
+            if (dRad < 0.25 * R) dRad = 0.25 * R;
+            var dth = dartSide * Math.sqrt(dartVx * dartVx + dartVy * dartVy) * dt / dRad;
+            dth = dth > 0.5 ? 0.5 : dth < -0.5 ? -0.5 : dth;
+            var dcs = Math.cos(dth), dsn = Math.sin(dth), drx = dartQx * dcs - dartQy * dsn;
+            dartQy = dartQy * dcs + dartQx * dsn; dartQx = drx;
+            drx = dartVx * dcs - dartVy * dsn; dartVy = dartVy * dcs + dartVx * dsn; dartVx = drx;
+          }
         }
       }
-      // a harder fright is a quicker dart; a small one is a lean
-      var wDart = 1 / (0.085 - 0.012 * startle - 0.03 * urg);
-      springStep(dartQx, dartVx, wDart, dt); dartDX = dartQx - spQ; dartQx = spQ; dartVx = spV;
-      springStep(dartQy, dartVy, wDart, dt); dartDY = dartQy - spQ; dartQy = spQ; dartVy = spV;
-      if (dartQx * dartQx + dartQy * dartQy < 0.01 && dartVx * dartVx + dartVy * dartVy < 4) dartQx = dartQy = dartVx = dartVy = 0;
-      // (never off the screen: what would take it past the margin is left out of this step)
-      var dMg = R * 0.95;
-      if (dartDX > 0) { if (ancX + dartDX > W - dMg) dartDX = ancX < W - dMg ? W - dMg - ancX : 0; }
-      else if (dartDX < 0) { if (ancX + dartDX < dMg) dartDX = ancX > dMg ? dMg - ancX : 0; }
-      if (dartDY > 0) { if (ancY + dartDY > H - dMg) dartDY = ancY < H - dMg ? H - dMg - ancY : 0; }
-      else if (dartDY < 0) { if (ancY + dartDY < dMg) dartDY = ancY > dMg ? dMg - ancY : 0; }
+      /* (dials "glide", "launch") A burst and a glide, the way a fish darts: never a steady speed, and nothing like
+         the even easing in and out of a thing being slid.
+         The glide. With r still to go, the speed it coasts at is S(r) = (K1/K2)(e^(K2 r) - 1): how a body slows under
+         drag K1 v + K2 v^2, losing speed fastest right after its peak and then in a long tail.
+         The burst. From rest it comes up to that over GL_TB (about four frames): hardly moving for the first two
+         (a fish's bend), then harder and harder (its stroke), the speed going as the time to the power one and a
+         half; at the end of that it is at its fastest, for a frame, and already slowing. A small fright (little to
+         go) is slow all the way: a lean. (Worked in steps of at most 8.5 ms, so the frame rate does not change it;
+         and a second fright on top of a dart can only add speed at the rate the burst does, so it is not a jolt.) */
+      var gr = Math.sqrt(dartQx * dartQx + dartQy * dartQy), gTot = 0;
+      if (gr > 1e-4) {
+        var gux = dartQx / gr, guy = dartQy / gr, gs = dartVx * gux + dartVy * guy;
+        if (gs < 0) gs = 0;
+        // (the drag is scaled to the dart: a short one, on a phone's small body, in a corner, or the third rush running, is
+        // the same burst and glide made smaller, over in the same time, not a slow even slide; a mere lean stays a lean)
+        var gD = dartGone + gr, gSc = GL_DREF / (gD > 40 ? gD : 40);
+        gSc = gSc < 1 ? 1 : gSc > 2.2 ? 2.2 : gSc;
+        var gk2 = GL_K2 * T.glide * gSc, gN = dt > 0.0255 ? 4 : dt > 0.017 ? 3 : dt > 0.0085 ? 2 : 1, gh = dt / gN;
+        var gTb = GL_TB / T.launch, gAm = GL_AMAX * T.launch * gh, gq, gE, gS, gG, gst;
+        for (gq = 0; gq < gN; gq++) {
+          dartT += gh;
+          gE = gk2 * gr; if (gE > 6) gE = 6;
+          gS = GL_K1 / gk2 * (Math.exp(gE) - 1);
+          gG = dartT / gTb; if (gG > 1) gG = 1;
+          gS *= gG * Math.sqrt(gG);
+          if (gS > gs + gAm) gS = gs + gAm;
+          gs = gS;
+          gst = gs * gh; if (gst > gr) gst = gr;
+          gr -= gst; gTot += gst;
+        }
+        dartDX = gux * gTot; dartDY = guy * gTot; dartQx = gux * gr; dartQy = guy * gr; dartVx = gux * gs; dartVy = guy * gs;
+        dartGone += gTot;
+        if (dartCap < 1e8) { dartCap -= gTot; if (dartCap < 0) dartCap = 0; }
+        if (gr < 0.1 && gs < 3) { dartQx = dartQy = dartVx = dartVy = 0; dartSide = 0; dartCap = 1e9; dartPlan = false; }
+      } else { dartQx = dartQy = dartVx = dartVy = 0; dartSide = 0; dartCap = 1e9; dartPlan = false; }
+      // (never off the screen. What would take it past the margin is not simply left out of this step, which
+      // checked the dart for a frame: most of it runs along the edge instead, the way round it has chosen)
+      var dMg = R * 0.95, dCx = dartDX, dCy = dartDY, dLx = 0, dLy = 0, dWay = dartSide === 1 || dartSide === -1 ? dartSide : 0;
+      if (dCx > 0) { if (ancX + dCx > W - dMg) dCx = ancX < W - dMg ? W - dMg - ancX : 0; }
+      else if (dCx < 0) { if (ancX + dCx < dMg) dCx = ancX > dMg ? dMg - ancX : 0; }
+      if (dCy > 0) { if (ancY + dCy > H - dMg) dCy = ancY < H - dMg ? H - dMg - ancY : 0; }
+      else if (dCy < 0) { if (ancY + dCy < dMg) dCy = ancY > dMg ? dMg - ancY : 0; }
+      dLx = dartDX - dCx; if (dLx < 0) dLx = -dLx;
+      dLy = dartDY - dCy; if (dLy < 0) dLy = -dLy;
+      if (dLx > 0 && dLy === 0) {
+        var dSy = dWay !== 0 ? dWay * (dartDX > 0 ? 1 : -1) : dCy > 0.5 ? 1 : dCy < -0.5 ? -1 : 0;   // (the way round it has chosen; failing that, the way it is already sliding)
+        dCy += dSy * 0.85 * dLx;
+        if (dCy > 0) { if (ancY + dCy > H - dMg) dCy = ancY < H - dMg ? H - dMg - ancY : 0; }
+        else if (dCy < 0) { if (ancY + dCy < dMg) dCy = ancY > dMg ? dMg - ancY : 0; }
+      } else if (dLy > 0 && dLx === 0) {
+        var dSx = dWay !== 0 ? -dWay * (dartDY > 0 ? 1 : -1) : dCx > 0.5 ? 1 : dCx < -0.5 ? -1 : 0;
+        dCx += dSx * 0.85 * dLy;
+        if (dCx > 0) { if (ancX + dCx > W - dMg) dCx = ancX < W - dMg ? W - dMg - ancX : 0; }
+        else if (dCx < 0) { if (ancX + dCx < dMg) dCx = ancX > dMg ? dMg - ancX : 0; }
+      }
+      // (nor further in behind the photos than it already is: what would take it deeper runs along them instead)
+      if (obsN > obsTextN && (dCx !== 0 || dCy !== 0)) {
+        var zi = obsTextN * 4, zpm = R * 0.7, zL = obsR[zi] - zpm, zT = obsR[zi + 1] - zpm, zR = obsR[zi + 2] + zpm, zB = obsR[zi + 3] + zpm;
+        var zX = ancX + dCx, zY = ancY + dCy;
+        if (zX > zL && zX < zR && zY > zT && zY < zB) {
+          var zD0 = ancX > zL && ancX < zR && ancY > zT && ancY < zB ? Math.min(ancX - zL, zR - ancX, ancY - zT, zB - ancY) : 0;
+          var zdl = zX - zL, zdr = zR - zX, zdu = zY - zT, zdb = zB - zY, zD1 = Math.min(zdl, zdr, zdu, zdb), zBk = zD1 - zD0;
+          if (zBk > 0) {
+            if (zD1 === zdl || zD1 === zdr) {
+              dCx += zD1 === zdl ? -zBk : zBk;
+              dCy += (dWay !== 0 ? dWay * (dartDX > 0 ? 1 : -1) : dCy > 0.5 ? 1 : dCy < -0.5 ? -1 : 0) * 0.85 * zBk;
+              if (dCy > 0) { if (ancY + dCy > H - dMg) dCy = ancY < H - dMg ? H - dMg - ancY : 0; }
+              else if (dCy < 0) { if (ancY + dCy < dMg) dCy = ancY > dMg ? dMg - ancY : 0; }
+            } else {
+              dCy += zD1 === zdu ? -zBk : zBk;
+              dCx += (dWay !== 0 ? -dWay * (dartDY > 0 ? 1 : -1) : dCx > 0.5 ? 1 : dCx < -0.5 ? -1 : 0) * 0.85 * zBk;
+              if (dCx > 0) { if (ancX + dCx > W - dMg) dCx = ancX < W - dMg ? W - dMg - ancX : 0; }
+              else if (dCx < 0) { if (ancX + dCx < dMg) dCx = ancX > dMg ? dMg - ancX : 0; }
+            }
+          }
+        }
+      }
+      dartDX = dCx; dartDY = dCy;
     }
     if (dartAge > 0.4 && (backPx !== 0 || backPy !== 0)) {
       var bkG = pOn ? sstep(1.3 * R, 2.4 * R, dp) : 1;       // (not back toward a thing that is still right there)
@@ -1288,6 +1585,14 @@
               sniffDur = 0.55 + 0.25 * rnd(); sniffT = sniffDur;
               sniffV = (105 + 90 * nov) * (0.8 + 0.4 * rnd()) * rK * (T.sniff > 1.5 ? 1.5 : T.sniff);
               sniffSide = rnd() < 0.5 ? -1 : 1; dwellFor = 0.2 + 0.4 * rnd();
+              // (not in behind the photos: it swerves to the side that stays clear of them, and where both sides
+              // of the way back lie behind them the dart back is only a nod)
+              var sax = dax / (dpa + 1e-3), say = day / (dpa + 1e-3), sBk = 0.5 * sniffV * sniffDur, sPm = 0.45 * R;
+              var sIn = inPhotos(ancX + sax * sBk - sniffSide * say * 0.6 * sBk, ancY + say * sBk + sniffSide * sax * 0.6 * sBk, sPm);
+              if (sIn) {
+                if (!inPhotos(ancX + sax * sBk + sniffSide * say * 0.6 * sBk, ancY + say * sBk - sniffSide * sax * 0.6 * sBk, sPm)) sniffSide = -sniffSide;
+                else sniffV *= 0.3;
+              }
               novTo *= 0.47;                      // each look leaves it less wary: it will stop closer next time
               probeX = ptr.x; probeY = ptr.y;     // ...and this is where the thing now is
             }
@@ -1380,6 +1685,7 @@
       dartDX = ancX - ax0; dartDY = ancY - ay0;
       if (dartDX * dartDX + dartDY * dartDY < 1e-6) dartDX = dartDY = 0;
     }
+    dartWave(dt);
   }
 
   /* ------------------------------------------------------------------ */
@@ -1414,12 +1720,13 @@
     // what the anchor really does: its travel, and a leap (or the easing back after one). A leap carries every rod
     // the body holds: all of it while it is slow, all but an eighth when it is fast, and that eighth each rod makes
     // up in its own time (the body flows, it is not slid; and nothing is left to pile up against the wall behind it)
-    var tvx = bvx, tvy = bvy, dSp = 0, dvx = 0, dvy = 0, dRig = 0, dLag = 0;
+    var tvx = bvx, tvy = bvy, dSp = 0, dvx = 0, dvy = 0;
     if (dt > 0 && (dartDX !== 0 || dartDY !== 0)) {
       dvx = dartDX / dt; dvy = dartDY / dt; tvx += dvx; tvy += dvy;
       dSp = Math.sqrt(dvx * dvx + dvy * dvy);
-      dLag = 0.12 * sstep(150, 600, dSp); dRig = 1 - dLag;
     }
+    // (dial "surge") a dart reaches each rod with the pods that hold it (dartWave)
+    var dOn = dWaveOn && dt > 0, pstx = PSTX, psty = PSTY, idt = dt > 0 ? 1 / dt : 0;
     var kTg = T.together, bSpd = Math.sqrt(tvx * tvx + tvy * tvy);
     var tgRigid = kTg > 0 ? Math.min(0.6, 0.5 * kTg) : 0;
     if (stS > 0.003) tgRigid = Math.min(0.85, tgRigid + 0.4 * stS);             // (dial "startle") ...and nearly as one in a flinch
@@ -1539,7 +1846,7 @@
         if (scout > le) le = scout;
       }
       var hold = (1 - le) * bK;
-      var F = 0, svx = 0, svy = 0, e1x = 0, e1y = 0, e2x = 0, e2y = 0, d1 = 0, d2 = 0;
+      var F = 0, svx = 0, svy = 0, e1x = 0, e1y = 0, e2x = 0, e2y = 0, d1 = 0, d2 = 0, dkx = 0, dky = 0;
       var vfx = 0, vfy = 0;          // flow it is carried by (followed with inertia)
       var rgx = 0, rgy = 0;          // (dial "together") the share of the body's travel it gets at once
       var ddx = 0, ddy = 0;          // overdamped pushes: membrane, pressure, the pointer parting it
@@ -1558,6 +1865,7 @@
           if (q2 < 1) {
             var t = 1 - q2, t2 = t * t, w = t2 * t, mw = mk * w;
             F += mw; svx += mw * PSX[k]; svy += mw * PSY[k];
+            if (dOn) { dkx += mw * pstx[k]; dky += mw * psty[k]; }
             var g6 = -6 * t2;
             var gwx = g6 * (kcx * ua - kcy * ub), gwy = g6 * (kcy * ua + kcx * ub);
             var ex = PEX[k], ey = PEY[k], fx = PFX[k], fy = PFY[k];
@@ -1585,7 +1893,7 @@
         vfy = bc * (cvy + uy + th * ux + s1 * c1ay + s2 * c2ay);
         if (tgRigid > 0) { rgx = bc * cvx * tgRigid; rgy = bc * cvy * tgRigid; vfx -= rgx; vfy -= rgy; }
         if (tgEnt > 0 && bc < hold) { var miss = (hold - bc) * tgEnt; rgx += bvx * miss; rgy += bvy * miss; }
-        if (dSp > 0) { rgx += hold * dvx * dRig; rgy += hold * dvy * dRig; vfx += bc * dvx * dLag; vfy += bc * dvy * dLag; }
+        if (dOn) { var dkk = hold * iF * idt; rgx += dkx * dkk; rgy += dky * dkk; }
         // ...and it turns over at the ends (this is what keeps the fountain divergence-free)
         dzv = bc * 0.5 * (1 - z * z) * (d1 + d2 * z) * tStream;
         z += dzv * dt;
@@ -1932,12 +2240,14 @@
   function haze(mix) {
     blur2(gAcc, gTmp, GW, GH);
     // temporal blend, then a soft-saturating tone curve (1 - e^-x, tabulated) before the 8-bit pack
-    var a = gAcc, sm = gSm, u8 = gU8, len = GW * GH, sc = (HT_N - 1) / (HAZE_D0 * 6), k;
+    // (top is worked out here, not in the loop: arithmetic in a branch that is first taken when the body is first
+    // squeezed hard, which is its first fright, sent the browser back to its slow code for the whole of that dart)
+    var a = gAcc, sm = gSm, u8 = gU8, len = GW * GH, top = HT_N - 1, sc = top / (HAZE_D0 * 6), k;
     for (k = 0; k < len; k++) {
       var v = sm[k] + (a[k] - sm[k]) * mix;
       sm[k] = v;
       v *= sc;
-      u8[k] = HAZE_LUT[v > HT_N - 1 ? HT_N - 1 : v | 0];
+      u8[k] = HAZE_LUT[v > top ? top : v | 0];
     }
   }
 
@@ -1979,7 +2289,7 @@
     blur2(S, gTmp, w, hgt);
     blur2(cAcc, gTmp, w, hgt);
     var sm = cSm, c = cAcc;
-    var kS = dt > 0.02 ? 0.02 / dt : 1;                 // long frames: soften the stiff terms
+    var kS = 0.02 / (dt > 0.02 ? dt : 0.02);            // long frames: soften the stiff terms (the division is done every frame, so the first long frame does not send the browser back to its slow code)
     var kRc = T.recover;                                // (dial "recover") same equilibrium, reached sooner
     if (kRc > 1) { kRc = Math.min(kRc, 1.2, 0.02 / dt); if (kRc < 1) kRc = 1; }
     kS *= kRc;
@@ -2362,7 +2672,7 @@
     if (ctx2d) return;
     initGL();
     if (REDUCED) draw();
-    else if (!document.hidden) { frameEma = 16.7; slowT = 0; hopeT = 0; hab = 0; hbCalm = -1; hbS = 1; hbE = 1; hbV = 0; hbV0 = 0; hbBreak = 0; start(); }
+    else if (!document.hidden) { frameEma = 16.7; slowT = 0; hopeT = 0; start(); }
   }, false);
 
   /* ------------------------------------------------------------------ */
@@ -2398,7 +2708,8 @@
   }, passive);
   document.addEventListener('touchmove', function (e) {
     var t = e.touches && e.touches[0];
-    if (t) pointerAt(t.clientX, t.clientY, e.target);
+    // (a touch's target stays the thing the finger first came down on: ask what is under it now)
+    if (t) pointerAt(t.clientX, t.clientY, document.elementFromPoint(t.clientX, t.clientY) || e.target);
   }, passive);
   document.addEventListener('touchend', pointerGone, passive);
   document.addEventListener('touchcancel', pointerGone, passive);
@@ -2416,6 +2727,7 @@
     if (busy(e.target)) return;
     if (!enabled) return;
     if (!glOK && !ctx2d) return;               // nothing to draw with: nothing to wake, and no button for it
+    if (rhOn) rehearseEnd();
     reveal();
     if (REDUCED) { staticAdd(); return; }
     if (life === LIFE_DISSOLVE) return;
@@ -2454,6 +2766,7 @@
      the loop sleeps. On: it gathers again. */
   var toggleBtn = document.getElementById('organism-toggle');
   function setEnabled(on) {
+    if (rhOn) rehearseEnd();
     enabled = !!on;
     if (toggleBtn) toggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
     if (REDUCED) {
@@ -2520,11 +2833,10 @@
   }
 
   function staticBuild() {
+    if (rhOn) rehearseEnd();
     n = 0;
     pickHome();
-    fear = wary = cur = trust = attn = 0; threatHold = 0; dentA = 0; ripA = 0; touchT = 0; startle = 0;
-    dartQx = dartQy = backX = backY = dartDX = dartDY = 0; dartK = 0;
-        dartVx = dartVy = backVx = backVy = backPx = backPy = 0; dartGiven = 0; dartInX = dartInY = 0; urg = 0; avX = avY = 0; stS = 0; fearS = 0; hab = 0; hbPeak = 0; hbT = 9; hbCalm = -1; hbS = 1; hbV = 0; hbV0 = 0; hbBreak = 0; hbE = 1; stHot = 0; tkHot = 0; ptrHold = 0; apT = 9; apGoK = 1; apNear = true;
+    resetMind();
     travelling = false; restT = 30;
     initPods();
     life = LIFE_ALIVE; bindK = 1;
@@ -2537,6 +2849,105 @@
   function staticAdd() {
     if (n + birthN <= capN) staticPlace(birthN);
     staticRender();
+  }
+
+  // its state of mind, and everything about a fright or a dart: cleared whenever a life begins
+  function resetMind() {
+    fear = wary = cur = trust = attn = 0; threatHold = 0; dentA = 0; ripA = 0; touchT = 0; startle = 0;
+    dartQx = dartQy = backX = backY = dartDX = dartDY = 0; dartK = 0; dartSide = 0; dartCap = 1e9; dartPlan = false; escLock = 0;
+    dartVx = dartVy = backVx = backVy = backPx = backPy = 0; dartGiven = 0; dartInX = dartInY = 0; urg = 0; avX = avY = 0; stS = 0; fearS = 0; hab = 0; hbPeak = 0; hbT = 9; hbCalm = -1; hbS = 1; hbV = 0; hbV0 = 0; hbBreak = 0; hbE = 1; stHot = 0; tkHot = 0; ptrHold = 0; apT = 9; apGoK = 1; apNear = true;
+    nov = 0; novTo = 0; bore = 0; sniffT = 0; dwellT = 0; ptrGoneT = 9; spF = 0; sdF = 0; frightNew = 0; goK = 1;
+    dCumX = dCumY = 0; dWave = 0; dWaveOn = false; dLatch = false; dHn = 0; dHi = 0;
+    dPrvX.fill(0); dPrvY.fill(0); dTabX.fill(0); dTabY.fill(0); PLGX.fill(0); PLGY.fill(0); PSTX.fill(0); PSTY.fill(0); dartT = 9; dartGone = 0;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* The rehearsal                                                      */
+
+  /* In the dark second before the grains appear, a small body is put together unseen and put through what a
+     visitor will do to it: a cursor that turns up, a slow stroke, a rush it darts from, a click, another rush.
+     A few steps a frame; nothing of it is ever drawn and nothing of it is kept. Its only purpose is that the
+     browser has then already run every path of a frame's work once, and so has its fast code ready for all of
+     them. Without it the first dart of every visit (and the first stroke, the first click) ran several times
+     slower than every later one: a stutter at exactly the moment the creature first answers. */
+  var rhSeed = 0, rhBreath = 0, rhHome = new Float64Array(8);
+  var rhOn = false, rhTried = false, rhStep = 0, rhDir = 1, rhAx = 0, rhAy = 0, rhMs = 0, rhFear = 0, rhDart = 0, rhWake = 0, rhFrames = 0;
+  var rhP = { x: -1e4, y: -1e4, px: 0, py: 0, vx: 0, vy: 0, sv: 0, on: false, blocked: false, fresh: true };
+  var RH_N = 360, RH_STEPS = 96;
+  function rehearseBegin() {
+    rhTried = true;
+    if (REDUCED || !enabled || n > 0 || life !== LIFE_VOID) return;      // (grains already there, from a click: leave them be)
+    rhOn = true; rhStep = 0;
+    // (what is put back after: where the run of random numbers had got to, and the home it was given at load, which
+    // is also what state() answers meanwhile)
+    rhSeed = rndS; rhBreath = breathPh;
+    rhHome[0] = ancX; rhHome[1] = ancY; rhHome[2] = wpX; rhHome[3] = wpY; rhHome[4] = gpX; rhHome[5] = gpY; rhHome[6] = repX; rhHome[7] = repY;
+    pickHome(); resetMind(); initPods();
+    life = LIFE_ALIVE; bindK = 1;
+    for (var s = 0; s < 12; s++) podsStep(1 / 20);                        // lobes out
+    cSm.fill(0); gSm.fill(0);
+    staticPlace(RH_N);
+    rhP.on = false; rhP.fresh = true; rhP.vx = rhP.vy = rhP.sv = 0;
+  }
+  // what the unseen pointer does at each step
+  function rehearseCue(k) {
+    var q = rhP, U = bodyR;
+    if (k === 0) {                                    // a still cursor turns up beside it (on the side with more room)
+      rhDir = repX > W * 0.5 ? -1 : 1;
+      q.on = true; q.fresh = true; q.blocked = false; q.x = repX + rhDir * 2.2 * U; q.y = repY + 0.2 * U;
+    } else if (k === 8) {                             // ...and strokes slowly through it (about 500 px/s)
+      rhAx = repX + rhDir * 0.9 * U; rhAy = repY + 0.1 * U; q.fresh = true; q.x = rhAx; q.y = rhAy;
+    } else if (k > 8 && k <= 36) { q.x = rhAx - rhDir * (k - 8) * 8.5; q.y = rhAy + (k - 8) * 0.8; }
+    else if (k === 40) { q.on = false; q.fresh = true; }                  // it goes away
+    else if (k === 44) {                              // a rush from far off, straight at it and on through (about 2800 px/s)
+      rhAx = clamp(repX + rhDir * 4.2 * U, 4, W - 4); rhAy = repY; q.on = true; q.fresh = true; q.x = rhAx; q.y = rhAy;
+    } else if (k > 44 && k <= 60) { q.x = rhAx - rhDir * (k - 44) * 46; q.y = rhAy; }
+    else if (k === 66) burst(repX, repY);             // a click on it
+    else if (k === 84) {                              // a second, faster rush, from the other side
+      rhAx = clamp(repX - rhDir * 3.5 * U, 4, W - 4); rhAy = repY + 0.3 * U; q.fresh = true; q.x = rhAx; q.y = rhAy;
+    } else if (k > 84 && k <= 94) { q.x = rhAx + rhDir * (k - 84) * 66; q.y = rhAy; }
+  }
+  function rehearseSlice() {
+    var keep = ptr, t0 = performance.now(), h = 1 / 60;
+    ptr = rhP;                                        // (the real pointer is not touched: its events land on its own object)
+    while (rhStep < RH_STEPS && performance.now() - t0 < 5) {             // a few milliseconds a frame: the page is still loading
+      rehearseCue(rhStep++);
+      brain(h, h); restStep(h, h); wavesStep(h); podsStep(h); stepParticles(h, 0.4);
+      if (fear > rhFear) rhFear = fear;
+      if (wakeRms > rhWake) rhWake = wakeRms;
+      var rdq = dartQx * dartQx + dartQy * dartQy; if (rdq > rhDart) rhDart = rdq;
+    }
+    ptr = keep; rhMs += performance.now() - t0; rhFrames++;
+    if (rhStep >= RH_STEPS || lifeT >= 1.2) rehearseEnd();                // done, or out of time: the real thing starts on the dot
+  }
+  // everything the rehearsal touched is put back as it was before a life: no grains, no mood, the home it had
+  function rehearseEnd() {
+    if (!rhOn) return;
+    rhOn = false;
+    n = 0; cSm.fill(0); gSm.fill(0);
+    rndS = rhSeed;
+    ancX = rhHome[0]; ancY = rhHome[1]; wpX = rhHome[2]; wpY = rhHome[3]; gpX = rhHome[4]; gpY = rhHome[5]; repX = rhHome[6]; repY = rhHome[7];
+    bvx = bvy = 0; vdX = vdY = 0;
+    resetMind(); initPods();
+    life = LIFE_VOID; bindK = 0; formed = false; seIn = 0; popDirty = false;
+    travelling = false; waveN = 0; waveCool = 0; idleT = 0; restLvl = 0; restK = 0; wakeK = 0; wakeRms = 0;
+    segL = 0; qvX = qvY = 0;
+    if (ptr.on) ptr.fresh = true;                     // (the real pointer starts from where it is, with no history)
+    frameEma = 16.7; slowT = 0; hopeT = 0; easyT = 0;
+    // (and everything else the unseen body wrote goes back to what a page that has just loaded holds, so that the
+    // creature's first seconds are what they would have been without the rehearsal; found by comparing every
+    // variable with a twin that rehearsed nothing: lab/out/_v11check-page)
+    actThr = 0.3; boundFrac = 0; breathPh = rhBreath; r80 = bodyR; restT = 3; rhoIn = 50; waveIdleT = 4; histN = 0; instN = 0;
+    apLive = false; apPX = apPY = -1e5; apPace = 0.6; apWait = 0.2; apWeave = 0.5; apFq = 0.7; apPh = apPh2 = apArc = apStopT = apDist0 = 0; apSide = 1; apStopAt = -1; apStopLeft = 0; apT = 9; apGoK = 1; apNear = true; apNew = false;
+    probeX = probeY = -1e5; sniffDur = 0.4; sniffSide = 1; sniffV = 0; dwellFor = 0.3; quickK = 0; leanK = 0; curWas = 0; hvX = hvY = 0;
+    escX = escTX = 0; escY = escTY = -1; escSpin = 1; escAge = dartAge = ripT = 9; thrX = 1; thrY = 0; ripX = ripY = dentX = dentY = 0;
+    segX = segY = 0; qp1 = qp2 = 0; qsX = qsY = 0; qsDt = 0; spQ = spV = 0;
+    AL.fill(0); ALT.fill(0); AX.fill(0); AY.fill(0); AZ.fill(0); BR.fill(0); DZ.fill(0); EXC.fill(0); FOUT.fill(0); GLOW.fill(0); INST.fill(0);
+    ITAU.fill(0); LEN.fill(0); LOOSE.fill(0); MX.fill(0); MY.fill(0); OKR.fill(0); PH.fill(0); PHI.fill(0); PVX.fill(0); PVY.fill(0); SC.fill(0);
+    SZ.fill(0); TB.fill(0); TWF.fill(0); WVA.fill(0); WVK.fill(0); WVS.fill(0); WVT.fill(0); WVX.fill(0); WVY.fill(0); X.fill(0); Y.fill(0);
+    hist.fill(0); jets.fill(0); tgA.fill(0); tgB.fill(0); tgT.fill(0); tgX.fill(0); tgY.fill(0);
+    if (cAcc) { cAcc.fill(0); sAcc.fill(0); PGX.fill(0); PGY.fill(0); }
+    if (gAcc) { gAcc.fill(0); gTmp.fill(0); gU8.fill(0); }
   }
 
   /* ------------------------------------------------------------------ */
@@ -2567,6 +2978,10 @@
     var t0 = performance.now();
     simT += dt; frameNo++; lifeT += dt;
 
+    // the rehearsal, in the dark before the grains appear: its frames do nothing else and count for nothing
+    if (rhOn) { rehearseSlice(); if (rhOn) return; }
+    else if (!rhTried && life === LIFE_VOID) { rehearseBegin(); if (rhOn) return; }
+
     /* life cycle (timing only — everything else is forces) */
     if (life === LIFE_VOID) {
       if (lifeT >= 1.25) { initGather(); spawnScattered(baseN); life = LIFE_GATHER; lifeT = 0; reveal(); }
@@ -2581,10 +2996,7 @@
       if (!enabled) {
         if (lifeT > 1.2) stop();                  // off and empty: nothing to animate
       } else if (lifeT >= 4.4) {
-        pickHome(); fear = wary = cur = trust = attn = 0; threatHold = 0; dentA = 0; ripA = 0; touchT = 0; startle = 0;
-        dartQx = dartQy = backX = backY = dartDX = dartDY = 0; dartK = 0;
-        dartVx = dartVy = backVx = backVy = backPx = backPy = 0; dartGiven = 0; dartInX = dartInY = 0; urg = 0; avX = avY = 0; stS = 0; fearS = 0; hab = 0; hbPeak = 0; hbT = 9; hbCalm = -1; hbS = 1; hbV = 0; hbV0 = 0; hbBreak = 0; hbE = 1; stHot = 0; tkHot = 0; ptrHold = 0; apT = 9; apGoK = 1; apNear = true;
-        nov = 0; novTo = 0; bore = 0; sniffT = 0; dwellT = 0; ptrGoneT = 9; spF = 0; sdF = 0; frightNew = 0; goK = 1;
+        pickHome(); resetMind();
         initPods(); initGather();
         spawnScattered(baseN); life = LIFE_GATHER; lifeT = 0; bindK = 0;
       }
@@ -2676,6 +3088,12 @@
     if (document.hidden) { stop(); return; }
     // a still that slowness forced (not one the visitor asked for) gets one second chance, the next time the page is shown
     if (gaveUp === 1 && REDUCED && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) { gaveUp = 2; REDUCED = false; }
+    // (the clocks stood still while the page was hidden: by now it has forgotten how used to rushes it was)
+    hab = 0; hbPeak = 0; hbT = 9; hbCalm = -1; hbS = 1; hbE = 1; hbV = 0; hbV0 = 0; hbBreak = 0;
+    // ...and a fright that was in flight when the page was hidden is over: it does not bolt on again when shown
+    dartQx = dartQy = dartVx = dartVy = dartInX = dartInY = 0; dartGiven = 0; dartSide = 0; dartCap = 1e9; dartPlan = false; escLock = 0;
+    backX = backY = backVx = backVy = backPx = backPy = 0;
+    fear = startle = threatHold = ptrHold = stS = fearS = urg = 0;
     frameEma = 16.7; slowT = 0; hopeT = 0; start();
   });
 
@@ -2691,6 +3109,7 @@
   })();
 
   function onResize() {
+    if (rhOn) rehearseEnd();
     var ow = W, oh = H, obw = canvas.width, obh = canvas.height, om = MOBILE;
     layout();
     if (ow > 0 && oh > 0 && (ow !== W || oh !== H)) {
@@ -2758,6 +3177,8 @@
 
   window.__organism = {
     state: function () {
+      if (rhOn) return { x: rhHome[6], y: rhHome[7], r: bodyR, n: 0, formed: false, enabled: enabled, wake: 0,
+        mood: { fear: 0, curiosity: 0, wary: 0, trust: 0, attention: 0, novelty: 0, bored: 0, startle: 0, habit: 0, pace: 0.6 }, v: 0, dart: 0 };
       return {
         x: repX, y: repY, r: r80, n: n, formed: formed, enabled: enabled, wake: wakeRms,
         mood: { fear: fear, curiosity: cur, wary: wary, trust: trust, attention: attn > 1 ? 1 : attn, novelty: nov, bored: bore, startle: startle,
@@ -2765,7 +3186,9 @@
         v: Math.sqrt(bvx * bvx + bvy * bvy), dart: Math.sqrt(dartQx * dartQx + dartQy * dartQy)
       };
     },
-    perf: function () { return { simMs: simMs, drawMs: drawMs, n: n, costMs: costMs, quality: quality, still: REDUCED }; },
+    perf: function () { return { simMs: simMs, drawMs: drawMs, n: rhOn ? 0 : n, costMs: costMs, quality: quality, still: REDUCED }; },
+    // (lab) how the rehearsal went: steps done, frames and milliseconds it took, the most fright, dart and stroke it produced
+    rehearsal: function () { return { tried: rhTried, on: rhOn, steps: rhStep, frames: rhFrames, ms: rhMs, fear: rhFear, dart: Math.sqrt(rhDart), wake: rhWake }; },
     wave: function (dx, dy, k) { launchWave(dx, dy, k === undefined ? 1 : k); return waveN; },     // (lab) start a turning wave by hand
     // how far the settled rods are from the body's centre, in body radii: median, 90th, 99th percentile, the
     // share beyond two radii, and how far behind the direction of travel the outermost twentieth lie
@@ -2811,6 +3234,7 @@
         if (k === 'count') popDirty = true;
         if (STILL[k]) still = true;
       }
+      if (rhOn && (redo || popDirty)) { rehearseEnd(); rhTried = false; }     // (the rehearsal's little body is not what these dials are for; it begins again with the new one, while it is still dark)
       if (redo) {
         quality = 1; slowT = 0; easyT = 0;                      // a new load: the machine gets a fresh chance at it
         layout();
