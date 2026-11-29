@@ -132,15 +132,22 @@
     ['count',    'how many rods',                      'rods', 0.4, 1.7, 1.5],
     ['flash',    'shimmer of moving rods',             'rods', 0.0, 3.0, 1],
     ['glow',     'how long the shimmer lasts',         'rods', 0.3, 3.0, 1],
+    ['depth',    'near rods larger and brighter than far ones (0: as before)', 'rods', 0.0, 2.0, 0],
     ['size',     'body size',                          'body', 0.7, 1.6, 1.25],
     ['lobes',    'lobes reaching out',                 'body', 0.4, 1.4, 1.2],
     ['edge',     'spread out … packed tight',          'body', 0.6, 1.5, 0.8],
+    ['layers',   'rods keep circulating in depth (0: they pile up on the rim)', 'body', 0.0, 1.0, 1],
+    ['softEdge', 'soft edge: the rim fades out (0: hard)', 'body', 0.0, 1.5, 1],
     ['speed',    'overall speed',                      'motion', 0.6, 1.6, 0.9],
     ['stream',   'streaming inside',                   'motion', 0.3, 2.5, 1],
     ['churn',    'wavy currents',                      'motion', 0.0, 3.0, 1],
     ['tumble',   'rods tumbling',                      'motion', 0.0, 3.0, 1],
     ['turn',     'how fast rods turn (always)',        'motion', 0.3, 3.5, 1],
     ['wander',   'roaming about',                      'motion', 0.0, 1.5, 0.7],
+    ['waves',    'a turn runs through it as a wave (0: off)', 'motion', 0.0, 2.0, 0.7],
+    ['waveRate', 'how often it ripples by itself',     'motion', 0.0, 3.0, 0.7],
+    ['waveTip',  'wave: rods line up (0) … tip over (1)', 'motion', 0.0, 1.0, 0.3],
+    ['together', 'holds together when it moves (0: as before)', 'motion', 0.0, 2.0, 0.8],
     ['reach',    'how far the cursor reaches',         'touch', 0.5, 1.6, 1],
     ['drag',     'rods carried along with the cursor', 'touch', 0.3, 3.0, 1.05],
     ['grip',     'grip on fast strokes',               'touch', 0.5, 3.0, 1.1],
@@ -156,13 +163,23 @@
     ['hold',     'stays put while you stroke it',      'touch', 0.0, 1.0, 0.6],
     ['lean',     'reaches toward a cursor nearby',     'touch', 0.0, 3.0, 1.5],
     ['hug',      'closes round a still cursor',        'touch', 0.0, 1.0, 1],
+    ['strike',   'a fast cursor still moves the rods (0: it slips through)', 'touch', 0.0, 2.0, 1],
+    ['fling',    'how far a fast pass throws them aside', 'touch', 0.0, 2.0, 1],
     ['follow',   'follows the cursor',                 'temperament', 0.0, 2.0, 1.5],
     ['eager',    'how readily it comes over',          'temperament', 0.4, 3.0, 1],
     ['skittish', 'how easily it is frightened',        'temperament', 0.0, 1.5, 0.5],
     ['flee',     'how hard it flees',                  'temperament', 0.3, 2.0, 1.7],
     ['calm',     'how long it stays frightened',       'temperament', 0.3, 3.0, 0.3],
+    ['sleepy',   'settles when left alone, wakes for you (0: off)', 'temperament', 0.0, 1.5, 0],
+    ['sniff',    'comes close, darts back, comes again (0: goes straight in)', 'temperament', 0.0, 1.5, 1],
+    ['bored',    'loses interest in a cursor that lies still', 'temperament', 0.0, 2.0, 1],
+    ['startle',  'flinches the instant it is frightened (0: as before)', 'temperament', 0.0, 2.0, 1],
+    ['habituate', 'gets used to being rushed, for a while (0: never)', 'temperament', 0.0, 2.0, 1],
+    ['explore',  'from far off it explores its way over, only sometimes rushes (0: always straight there)', 'temperament', 0.0, 1.5, 1],
     ['burst',    'rods per click',                     'click', 0.2, 2.0, 1],
-    ['burstSpeed', 'how far they fly',                 'click', 0.4, 2.0, 1]
+    ['burstSpeed', 'how far they fly',                 'click', 0.4, 2.0, 1],
+    ['divide',   'new rods split off the body (0: from the cursor)', 'click', 0.0, 1.0, 1],
+    ['divideSpread', 'which rods divide: nearest the click … all over', 'click', 0.0, 1.0, 0.45]
   ];
   var T = {}, PIDX = {};
   (function () { for (var i = 0; i < PARAMS.length; i++) { T[PARAMS[i][0]] = PARAMS[i][5]; PIDX[PARAMS[i][0]] = PARAMS[i]; } })();
@@ -186,6 +203,12 @@
     return a > Math.PI ? a - TWO_PI : a < -Math.PI ? a + TWO_PI : a;
   }
   function gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.2; }
+  // one frame of a critically damped move: q is what is left of it, v how fast it is going; exact for any dt.
+  // The results come back in spQ, spV (declared with the body's state)
+  function springStep(q, v, w, dt) {
+    var b = w * q - v, e = Math.exp(-w * dt);
+    spQ = (q + b * dt) * e; spV = (v + w * b * dt) * e;
+  }
 
   /* ------------------------------------------------------------------ */
   /* Canvas, colour, layout                                             */
@@ -327,6 +350,7 @@
     PW_R = clamp(bodyR * 0.8, 44, 104 * Math.max(1, T.size));       // reach of the current a moving pointer drags
     PP_R = clamp(bodyR * 0.3, 16, 40 * Math.max(1, T.size));        // reach of its parting push
     fleeK = clamp(bodyR / 118, 0.55, 1.1);
+    noticeR = 0.62 * Math.sqrt(W * W + H * H);                       // how far away a pointer still interests it: the whole screen
     baseN = Math.round((MOBILE ? N_MOBILE : N_DESKTOP) * quality * T.count);
     capN = Math.min(CAP_MAX, Math.round(baseN * 1.35));
     birthN = MOBILE ? 120 : 280;
@@ -417,6 +441,37 @@
   var life = LIFE_VOID, lifeT = 0, bindK = 0, formed = false;
 
   var ptr = { x: -1e4, y: -1e4, px: 0, py: 0, vx: 0, vy: 0, sv: 0, on: false, blocked: false, fresh: true };
+  // (dial "strike") the stretch the pointer covered since the last frame, from (segX, segY) to where it is now:
+  // the rods are struck along all of it, not only where the pointer happens to be when a frame is drawn
+  var segX = 0, segY = 0, segL = 0;
+  // (dial "startle") the flinch: it jumps with a fright and is over in half a second. It goes by a quicker read of
+  // the pointer's speed (the last two frames together) than the smooth one everything gentle uses
+  var startle = 0, qvX = 0, qvY = 0, qsX = 0, qsY = 0, qsDt = 0, qp1 = 0, qp2 = 0;
+  /* ...and the dart: a lizard's start. The moment something rushes it, it is somewhere else: most of the distance
+     in about a tenth of a second, a dead stop, and then it comes a little of the way back. The whole creature is
+     moved as one (anchor, pods and rods), so nothing is left behind however fast it goes. dartQ: what is left of
+     the dart; back: what is left of the easing back; dartD: this frame's step; dartK: how lately it darted. */
+  var dartQx = 0, dartQy = 0, backX = 0, backY = 0, dartDX = 0, dartDY = 0, dartAge = 9, dartK = 0;
+  /* Nothing it does starts at full speed. The leap is a critically damped move to where it is going (dartV: how
+     fast it is going now): it gathers speed over a few hundredths of a second, is fastest about a sixteenth of a
+     second in, and glides to a stop, the way a fish darts. The easing back afterwards is the same kind of move,
+     slower (backP: owed back, not yet begun). stS, fearS: the flinch and the fright as the body shows them, eased,
+     so it never changes size or brightness in one frame. */
+  var dartVx = 0, dartVy = 0, backVx = 0, backVy = 0, backPx = 0, backPy = 0;
+  var dartGiven = 0, dartInX = 0, dartInY = 0;      // how far this fright has sent it so far; what it has been sent but not yet begun on
+  var urg = 0;                                      // how soon the thing it saw coming would have been on it (1: at once)
+  var avX = 0, avY = 0;                             // the pointer's velocity averaged over about an eighth of a second
+  var spQ = 0, spV = 0;                    // scratch: what springStep() returns
+  var stS = 0, fearS = 0;
+  var hab = 0, hbPeak = 0, hbT = 9, hbCalm = -1, hbS = 1, hbV = 0, hbV0 = 0, hbBreak = 0, hbE = 1;     // (dial "habituate") see brain()
+  var stHot = 0, tkHot = 0;                // how lately a fast pass reached the body (it lights what it strikes less); ...or came at all
+  var ptrHold = 0;                         // the pointer's own threat, held a moment (a click's fright is not a rush)
+  /* (dial "explore") How it comes over from far off is decided afresh each time: its pace (apPace), how long it
+     looks before setting off (apWait), how much it weaves (apWeave, apPh, apFq, apSide), and whether it stops once
+     on the way to look (apStopAt: at what share of the distance; apStopT: for how long). About one time in five
+     it simply rushes. apT: time since this approach began; apGoK: the eased go/stop. */
+  var apPace = 0.6, apWait = 0.2, apWeave = 0.5, apPh = 0, apPh2 = 0, apArc = 0, apFq = 0.7, apSide = 1;
+  var apStopAt = -1, apStopT = 0, apStopLeft = 0, apDist0 = 0, apT = 9, apGoK = 1, apNear = true, apNew = false, apPX = -1e5, apPY = -1e5, apLive = false;
 
   /* pods */
   var PDX = new Float32Array(KP), PDY = new Float32Array(KP);     // centres (px)
@@ -481,6 +536,8 @@
     var gathering = life === LIFE_GATHER;
     breathPh += dt * (0.95 + 0.25 * Math.sin(simT * 0.13));
     var br = 1 + 0.03 * Math.sin(breathPh) + 0.012 * Math.sin(breathPh * 2.37 + 1);
+    var stt = stS > 0.003 ? stS : 0;                 // (dial "startle") the flinch: smaller, lobes in
+    br *= 1 - 0.04 * stt;
 
     /* the cell body: a bean that lines up with travel and trails its rear */
     var cs = Math.cos(thC), sn = Math.sin(thC);
@@ -499,7 +556,7 @@
       var a = sstep(0, 0.4, raw - actThr);
       pAct[k] = a; sumA += a;
     }
-    actThr = clamp(actThr + (sumA - LOBES * T.lobes) * 0.5 * dt, 0.05, 0.8);
+    actThr = clamp(actThr + (sumA - LOBES * T.lobes * (1 - 0.55 * restK + 0.8 * wakeK)) * (0.5 + 2 * wakeK) * dt, 0.05, 0.8);
 
     for (k = 2; k < KB; k++) {
       var ex = Math.cos(pTh[k]), ey = Math.sin(pTh[k]);
@@ -508,13 +565,14 @@
       var A = pAct[k] * (1 - 0.6 * D) + D * (1.15 * alp * alp - 0.5 * aln);
       // fear: the side facing the threat pulls in
       var sk = ex * thrX + ey * thrY;
-      var shy = fear * (sk > 0 ? sk : 0);
+      var shy = fear * (sk > 0 ? sk : 0) * (1 - 0.8 * (dartK > 1 ? 1 : dartK));
       A *= 1 - 0.7 * shy;
       A = A < 0 ? 0 : A > 1.3 ? 1.3 : A;
       pA[k] = A;
-      var Lt = U * (0.34 + 0.42 * A + 0.2 * D * alp * alp * alp) * (1 - 0.3 * shy);
-      var om = 7 + 5 * fear + 3 * D;
+      var Lt = U * (0.34 + 0.42 * A + 0.2 * D * alp * alp * alp) * (1 - 0.3 * shy) * (1 - 0.15 * stt * (1 - (dartK > 1 ? 1 : dartK)));
+      var om = 7 + 5 * fear + 3 * D + 4 * stt;
       pLv[k] += ((Lt - pL[k]) * om * om - 1.7 * om * pLv[k]) * dt;
+      if (stt > 0 && pLv[k] < -(0.8 + 1.2 * stt) * U) pLv[k] = -(0.8 + 1.2 * stt) * U;
       pL[k] += pLv[k] * dt;
       if (pL[k] < U * 0.12) { pL[k] = U * 0.12; if (pLv[k] < 0) pLv[k] = 0; }
       var mt = 0.30 + 0.95 * A;
@@ -541,7 +599,7 @@
     var cupT = 0;
     if (leanK > 0.01) {
       var qx0 = ptr.x - gpX, qy0 = ptr.y - gpY;
-      cupT = leanK * (1 - sstep(1.5 * U, 2.0 * U, Math.sqrt(qx0 * qx0 + qy0 * qy0))) * (1 - sstep(160, 340, ptr.sv));
+      cupT = leanK * (1 - sstep(1.5 * U, 2.0 * U, Math.sqrt(qx0 * qx0 + qy0 * qy0))) * (1 - sstep(160, 340, ptr.sv)) * (1 - 0.9 * quickK);
     }
     var cm0 = PM[CUP], ct0 = 0.8 * cupT * T.hug * (1 - T.hold * sstep(0.05, 0.5, touchT));
     cm0 += (ct0 - cm0) * (1 - Math.exp(-dt / (ct0 > cm0 ? 0.35 : 0.14)));
@@ -563,6 +621,20 @@
       lean *= sstep(0.3 * U, 0.85 * U, Math.sqrt(lx0 * lx0 + ly0 * ly0));     // not when it already sits in the middle
     }
     var mS = 0, mX = 0, mY = 0, qx = 0, qy = 0;
+    // (dial "startle") the leap: the pods are moved with the anchor; while it is fast those in front lead a little
+    // and those behind trail (and are slower to catch up), so it stretches along its way and gathers again
+    var dFastNow = 0, dux = 0, duy = 0;
+    if ((dartDX !== 0 || dartDY !== 0) && !podSnap) {
+      var dtvx = dartDX / dt, dtvy = dartDY / dt;
+      var dsp = Math.sqrt(dtvx * dtvx + dtvy * dtvy) + 1e-3;
+      dFastNow = sstep(150, 600, dsp); dux = dtvx / dsp; duy = dtvy / dsp;
+      var dLead = 0.4 * dFastNow;
+      for (k = 0; k < KB; k++) {
+        var pj = ((PDX[k] - ancX) * dux + (PDY[k] - ancY) * duy) / U;
+        var pk = 1 + dLead * (pj < -1 ? -1 : pj > 1 ? 1 : pj);
+        PDX[k] += dartDX * pk; PDY[k] += dartDY * pk;
+      }
+    }
     for (k = 0; k < KB; k++) {
       var tx = tgX[k], ty = tgY[k], gs = 1;
       if (gathering) {
@@ -589,7 +661,9 @@
       if (podSnap || px0 !== px0 || py0 !== py0) {
         PDX[k] = tx; PDY[k] = ty; PUX[k] = PUY[k] = 0;
       } else {
-        var kf = 1 - Math.exp(-dt / (tgT[k] * (1 - 0.3 * fear)));
+        var trl = 0;
+        if (dFastNow > 0) { trl = -((px0 - ancX) * dux + (py0 - ancY) * duy) / U; trl = trl < 0 ? 0 : trl > 1 ? 1 : trl; }
+        var kf = 1 - Math.exp(-dt / (tgT[k] * (1 - 0.3 * fear) * (1 - 0.25 * stt) * (1 + 1.5 * dFastNow * trl)));
         var nx = px0 + (tx - px0) * kf, ny = py0 + (ty - py0) * kf;
         var ux = (nx - px0) / dt, uy = (ny - py0) / dt;
         var um = ux * ux + uy * uy;
@@ -710,12 +784,35 @@
     wpX = bx; wpY = by;
   }
 
-  function rayRoom(ex, ey) {
-    var m = bodyR * 0.6;
+  function rayRoom(ex, ey, m) {
+    if (m === undefined) m = bodyR * 0.6;
     var tx = ex > 1e-4 ? (W - m - ancX) / ex : ex < -1e-4 ? (m - ancX) / ex : 1e9;
     var ty = ey > 1e-4 ? (H - m - ancY) / ey : ey < -1e-4 ? (m - ancY) / ey : 1e9;
     var t = tx < ty ? tx : ty;
     return t < 0 ? 0 : t;
+  }
+
+  // (dial "startle") the way a dart goes: the way it wants (wx, wy: directly away) if there is room that way and
+  // the photos are not in it; otherwise the nearest way round that there is, turning as little as it must. fresh:
+  // a new fright (the clock of the escape starts again)
+  var DART_ANG = [0, 0.26, -0.26, 0.52, -0.52, 0.79, -0.79, 1.05, -1.05, 1.4, -1.4, 1.83, -1.83, 2.4, -2.4];
+  function chooseDart(wx, wy, fresh) {
+    var need = bodyR * 0.5, bestI = 0, bestS = -1e9;       // (room to set off: at the edge of the screen it veers along it)
+    for (var k = 0; k < DART_ANG.length; k++) {
+      var a = DART_ANG[k], ca = Math.cos(a), sa = Math.sin(a);
+      var ex = wx * ca - wy * sa, ey = wy * ca + wx * sa;
+      var room = rayRoom(ex, ey, bodyR * 0.95);
+      // (what lies along the way, as far as it could go that way: the photos, the text)
+      var reach = room < bodyR * 0.6 ? bodyR * 0.6 : room < bodyR * 1.9 ? room : bodyR * 1.9;
+      var open = Math.min(openness(ancX + ex * reach * 0.5, ancY + ey * reach * 0.5, false), openness(ancX + ex * reach, ancY + ey * reach, false));
+      var ok = room >= need && open > -0.2;
+      if (ok) { bestI = k; break; }                     // the first that will do is the least turned
+      var sc = Math.min(room, need) / need + 0.5 * Math.max(-1, open) - 0.25 * Math.abs(a);
+      if (sc > bestS) { bestS = sc; bestI = k; }
+    }
+    var b = DART_ANG[bestI], cb = Math.cos(b), sb = Math.sin(b);
+    escTX = wx * cb - wy * sb; escTY = wy * cb + wx * sb;
+    if (fresh) { escAge = 0; escSpin = rayRoom(-escTY, escTX) > rayRoom(escTY, -escTX) ? 1 : -1; }
   }
 
   // an animal picks an escape route once; after that it is all forces
@@ -725,9 +822,9 @@
     for (var k = 0; k < 14; k++) {
       var a = k * (TWO_PI / 14) + 0.11;
       var ex = Math.cos(a), ey = Math.sin(a);
-      var room = Math.min(300, rayRoom(ex, ey)) / 300;
+      var rmax = T.startle > 0 ? 420 : 300, room = Math.min(rmax, rayRoom(ex, ey)) / rmax;
       var sc = 1.5 * (ex * wx + ey * wy) + 1.25 * room +
-        0.6 * Math.max(-1, openness(ancX + ex * 150, ancY + ey * 150, true)) + 0.6 * Math.max(-1, openness(ancX + ex * 300, ancY + ey * 300, true)) +
+        0.6 * Math.max(-1, openness(ancX + ex * 150, ancY + ey * 150, T.startle <= 0)) + 0.6 * Math.max(-1, openness(ancX + ex * 300, ancY + ey * 300, T.startle <= 0)) +
         0.25 * (ex * bvx + ey * bvy) / sp * Math.min(1, sp / 200) + rnd() * 0.08;
       if (sc > best) { best = sc; bx = ex; by = ey; }
     }
@@ -740,6 +837,75 @@
   /* Brain: mood, and one desired velocity                              */
 
   var touchT = 0;      // (dial "hold") how recently the pointer was stroking through the body
+  /* Curiosity as an animal has it. It notices a pointer anywhere on the page and comes. A pointer in a new place
+     is a new thing ("nov"): it rushes up to it, stops short, reaches out, darts back, and comes again closer, less
+     wary each time, until it settles onto it. A pointer that lies still for long stops being interesting ("bore")
+     until it stirs. A fright makes the thing new again. */
+  var nov = 0, bore = 0, probeX = -1e5, probeY = -1e5, ptrGoneT = 9, noticeR = 900;
+  var sniffT = 0, sniffDur = 0.4, sniffV = 0, sniffSide = 1, dwellT = 0, dwellFor = 0.3, quickK = 0;
+  var novTo = 0, spF = 0, sdF = 0;         // what the novelty is easing toward; the approach as it is actually commanded (eased)
+  var pauseT = 0, goK = 1;                 // after a dart back it hangs for a moment before it comes again, and sets off gently
+  var frightNew = 0;                       // a fright is waiting to make the thing new again (once the fright is over)
+
+  /* (dial "waves") Turning waves, the thing a murmuration is filmed for. When the body turns, starts, notices
+     the pointer, or now and then by itself, a straight front crosses it in about two thirds of a second; as it
+     passes, the rods tip out of the plane together (shorter, dimmer) and settle again: a dark band rolling
+     through the body. Each front: its direction, how far it has got, how strong it is. */
+  var idleT = 0, restLvl = 0, restK = 0, wakeK = 0;      // (dial "sleepy") seconds since the pointer last did anything; how settled it is; the stretch on waking
+  function restStep(dt, rawDt) {
+    var active = ptr.on && !ptr.blocked && (ptr.sv > 12 || cur > 0.3);
+    if (active) idleT = 0; else idleT += rawDt;
+    var want = T.sleepy > 0 ? sstep(18, 30, idleT) : 0;
+    var was = restLvl;
+    restLvl += (want - restLvl) * (1 - Math.exp(-dt / (want > restLvl ? 5 : 0.45)));
+    if (was > 0.35 && want === 0 && wakeK < 0.05) wakeK = was;          // it was resting and something has come: a stretch
+    wakeK *= Math.exp(-dt / 0.9);
+    restK = restLvl * T.sleepy; if (restK > 1) restK = 1;
+  }
+
+  var WV_MAX = 4, waveN = 0;
+  var WVX = new Float32Array(WV_MAX), WVY = new Float32Array(WV_MAX), WVS = new Float32Array(WV_MAX);
+  var WVA = new Float32Array(WV_MAX), WVT = new Float32Array(WV_MAX), WVK = new Float32Array(WV_MAX);
+  var waveCool = 0, waveIdleT = 4, hvX = 0, hvY = 0, curWas = 0;
+  function launchWave(dx, dy, k) {
+    if (waveN >= WV_MAX || k <= 0.02) return;
+    var l = Math.sqrt(dx * dx + dy * dy); if (l < 1e-4) return;
+    WVX[waveN] = dx / l; WVY[waveN] = dy / l; WVT[waveN] = 0; WVK[waveN] = k; WVS[waveN] = -1e6; WVA[waveN] = 0;
+    waveN++;
+  }
+  function wavesStep(dt) {
+    var U = bodyR, c = 4.2 * U, span = 1.85 * U, dur = 2 * span / c, k, j;
+    if (T.waves > 0 && life === LIFE_ALIVE) {
+      var vm = Math.sqrt(vdX * vdX + vdY * vdY);
+      if (waveCool > 0) waveCool -= dt;
+      // a turn or a start: where it wants to go has swung away from where it was going
+      var dvx = vdX - hvX, dvy = vdY - hvY, dvm = Math.sqrt(dvx * dvx + dvy * dvy);
+      var kh = 1 - Math.exp(-dt / 0.4); hvX += dvx * kh; hvY += dvy * kh;
+      if (waveCool <= 0 && dvm > 135 && vm > 70) { launchWave(-vdX, -vdY, Math.min(1, dvm * (1 / 260))); waveCool = 1.7; }
+      // it notices the pointer: the front starts on the side that faces it
+      if (waveCool <= 0 && cur > 0.5 && curWas <= 0.5 && ptr.on) { launchWave(repX - ptr.x, repY - ptr.y, 0.7); waveCool = 1.7; }
+      curWas = cur;
+      // by itself, now and then, never on a beat
+      waveIdleT -= dt * T.waveRate;
+      if (waveIdleT <= 0) {
+        waveIdleT = 4.5 + 7 * rnd();
+        if (waveCool <= 0 && fear < 0.1) { var wa = rnd() * TWO_PI; launchWave(Math.cos(wa), Math.sin(wa), 0.5 + 0.2 * rnd()); waveCool = 1.7; }
+      }
+    }
+    for (k = 0; k < waveN; k++) {
+      WVT[k] += dt;
+      var t = WVT[k];
+      if (t >= dur) {                                   // it has crossed: drop it (the last one takes its slot)
+        j = --waveN;
+        WVX[k] = WVX[j]; WVY[k] = WVY[j]; WVT[k] = WVT[j]; WVK[k] = WVK[j]; WVS[k] = WVS[j]; WVA[k] = WVA[j];
+        k--; continue;
+      }
+      WVS[k] = -span + c * t;
+      var env = t < 0.2 ? t * (1 / 0.2) : t > dur - 0.24 ? (dur - t) * (1 / 0.24) : 1;
+      env = env * env * (3 - 2 * env);
+      WVA[k] = WVK[k] * env * T.waves;
+    }
+  }
   var wakeRms = 0;     // how much of the pointer's push is still in the body: rms of the momentum it handed over, px/s
 
   function brain(dt, rawDt) {
@@ -749,18 +915,39 @@
 
     /* pointer kinematics */
     var rvx = 0, rvy = 0;
+    segL = 0;
     if (ptr.on) {
-      if (ptr.fresh) { ptr.fresh = false; ptr.px = ptr.x; ptr.py = ptr.y; }
-      rvx = (ptr.x - ptr.px) / rawDt; rvy = (ptr.y - ptr.py) / rawDt;
+      if (ptr.fresh) { ptr.fresh = false; ptr.px = ptr.x; ptr.py = ptr.y; qsX = qsY = 0; qsDt = 0; qp1 = qp2 = 0; }
+      var mvx = ptr.x - ptr.px, mvy = ptr.y - ptr.py;
+      rvx = mvx / rawDt; rvy = mvy / rawDt;
+      // a frame that came very late says nothing about the path in between: then only where it is now counts
+      if (rawDt < 0.1) { segX = ptr.px; segY = ptr.py; segL = Math.sqrt(mvx * mvx + mvy * mvy); }
+      // the quick read: the last two frames together, but no more than the middle one of the last three frames'
+      // own speeds. A mouse that reports in bursts (nothing, nothing, then a jump) is not a rush; two fast frames
+      // running are
+      qvX = (mvx + qsX) / (rawDt + qsDt); qvY = (mvy + qsY) / (rawDt + qsDt);
+      var qp0 = Math.sqrt(rvx * rvx + rvy * rvy);
+      var qMed = qp0 > qp1 ? (qp1 > qp2 ? qp1 : qp0 > qp2 ? qp2 : qp0) : (qp0 > qp2 ? qp0 : qp1 > qp2 ? qp2 : qp1);
+      // ...nor than the last frames together, the newest counting most (two of them when they already span 45 ms)
+      var qMean = rawDt + qsDt > 0.045 ? (qp0 + qp1) * 0.5 : (2 * qp0 + 2 * qp1 + qp2) * 0.2; if (qMean < qMed) qMed = qMean;
+      var qNow = Math.sqrt(qvX * qvX + qvY * qvY);
+      if (qNow > qMed) { var qCut = qMed / (qNow + 1e-3); qvX *= qCut; qvY *= qCut; }
+      qp2 = qp1; qp1 = qp0;
+      qsX = mvx; qsY = mvy; qsDt = rawDt;
       ptr.px = ptr.x; ptr.py = ptr.y;
-    }
+    } else { qvX = qvY = 0; qsX = qsY = 0; qsDt = 0; qp1 = qp2 = 0; }
     var pdt = rawDt > 0.05 ? 0.05 : rawDt;                  // the hand moves in real time, whatever the speed dial says
     var kS = 1 - Math.exp(-pdt / 0.045);
     ptr.vx += (rvx - ptr.vx) * kS; ptr.vy += (rvy - ptr.vy) * kS;
     var vfast = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy);
     ptr.sv += (Math.sqrt(rvx * rvx + rvy * rvy) - ptr.sv) * (1 - Math.exp(-pdt / 0.095));
     var speed = ptr.sv;
+    // the way it has been going, over the last eighth of a second or so (a hand's flick is roughly one direction;
+    // any two frames of it are not): this is the direction a dart is away from
+    var kAv = 1 - Math.exp(-pdt / 0.13);
+    avX += (rvx - avX) * kAv; avY += (rvy - avY) * kAv;
     var pOn = ptr.on && !ptr.blocked && alive;
+    var pSee = ptr.on && alive;        // a thing coming at it is seen wherever the pointer is, over the photos or a link as well
     var dxp = cX - ptr.x, dyp = cY - ptr.y;
     var dp = Math.sqrt(dxp * dxp + dyp * dyp) + 1e-3;
     var edge = dp - R; if (edge < 0) edge = 0;
@@ -772,38 +959,115 @@
 
     /* fear is about being rushed: closing speed from within a couple of body lengths, or a fast sweep through the body */
     var threat = 0, toward = 0;
-    if (pOn && vfast > 200) {
-      var closing = (ptr.vx * dxp + ptr.vy * dyp) / dp;
-      toward = closing / (vfast + 1);
+    urg *= Math.exp(-dt / 0.3);                              // how nearly on it the thing was when it was last seen coming
+    // (dial "startle") what frightens it is what frightened it before, but it is felt sooner: the quick read of the
+    // pointer's speed counts as well as the smooth one. (It does not see a charge coming from across the screen:
+    // then it would be gone before the cursor arrived, and the cursor is meant to reach it)
+    var stl = T.startle > 1 ? 1 : T.startle;
+    var vth = vfast, tvx = ptr.vx, tvy = ptr.vy;
+    var qv = Math.sqrt(qvX * qvX + qvY * qvY) * stl;
+    if (qv > vth) { vth = qv; tvx = qvX * stl; tvy = qvY * stl; }
+    if (pSee && vth > 200) {
+      var closing = (tvx * dxp + tvy * dyp) / dp;
+      toward = closing / (vth + 1);
       var er = edge / (2.2 * R);
-      var tOut = closing > 0 ? sstep(420, 1500, closing * T.skittish) / (1 + er * er) * (1 - 0.4 * inside) : 0;
-      var tIn = sstep(950, 2300, vfast * T.skittish) * inside;
+      var nearK = 1 / (1 + er * er), loom = 0;
+      var szK = R * (1 / 128); szK = szK > 1 ? 1 : szK < 0.5 ? 0.5 : szK;      // on a small body (a phone) "too fast" is slower
+      if (stl > 0 && closing > 0) {
+        // (dial "startle") it sees it coming. Something aimed at it that will be on it within a third of a second
+        // is as near as makes no difference, wherever on the screen it still is: that is what lets it be gone
+        // before the thing arrives
+        var miss = Math.abs(tvx * dyp - tvy * dxp) / (vth + 1), ttc = edge / closing;
+        loom = (1 - sstep(0.16, 0.42, ttc)) * (1 - sstep(1.0 * R, 1.7 * R, miss)) * stl;
+        // (seen coming, it does not wait for the thing to be at its fastest. There is a speed that is too fast:
+        // about 1100 px/s is still a stroke, by about 1650 px/s it is off, at his "skittish" setting of 0.5)
+        loom *= sstep(560 * szK, 820 * szK, closing * T.skittish);
+        var urgN = (1 - sstep(0.08, 0.25, ttc)) * loom; if (urgN > urg) urg = urgN;
+      }
+      var tOut = pOn && closing > 0 ? sstep(420, 1500, closing * T.skittish) * nearK * (1 - 0.4 * inside) : 0;
+      var loomIn = loom * (1 - 0.4 * inside); if (loomIn > tOut) tOut = loomIn;
+      var tIn = pOn ? sstep(950, 2300, vth * T.skittish) * inside : 0;
+      if (pOn && stl > 0) {
+        var tHit = sstep(600 * szK, 900 * szK, vth * T.skittish) * inside * (0.15 + 0.85 * (toward > 0 ? toward : 0));     // (hardly at all for a thing that is leaving)
+        tIn += (tHit - tIn) * stl;
+      }
       threat = (tOut > tIn ? tOut : tIn) * (1 - 0.25 * trust);
+      if (T.habituate > 0) {
+        // (dial "habituate") each rush counts once, by its worst moment, toward its being used to them: a third
+        // of the way for a real one. The fright itself stays whole until it has nearly stopped minding (how FAR
+        // it goes is what shrinks, with hbS, where the dart is sent)
+        // (what it is used to is rushes about this fast, hbV. One clearly faster gets through: half as fast again
+        // begins to, twice as fast wholly, and it then minds the rest more again)
+        if (hbPeak < 0.06) hbV0 = hbV;                         // (a new rush: judged against the ones before it)
+        var hbG = hbV0 > 0 ? sstep(1.35, 2.0, vth / hbV0) : 0;
+        if (hbG > hbBreak) hbBreak = hbG;
+        if (hbBreak > 0.5 && (hbCalm >= 0 || hab > 0.5)) { hbCalm = -1; hab = 0.5; hbT = 0; }
+        if (hbCalm < 0 && threat > 0.2 && vth > hbV) hbV = vth;
+        if (hbCalm < 0 && threat > hbPeak) {
+          hab += (threat - hbPeak) * 0.25 * T.habituate; hbT = 0;
+          if (hab >= 0.97) { hab = 1; hbCalm = 0; }
+        }
+        if (threat > hbPeak) hbPeak = threat;
+        hbE = hbS + (1 - hbS) * hbBreak;
+        // (when it does not mind at all it still knows: a sixth of the fright is left, a flinch and a lean, no dart)
+        if (hbE < 0.33) threat *= hbE * 3 > 0.16 ? hbE * 3 : 0.16;
+      } else hbE = 1;
     }
-    threatHold *= Math.exp(-dt / 0.3);
+    ptrHold *= Math.exp(-dt / (0.3 - 0.1 * stl));
+    if (threat > ptrHold) ptrHold = threat;
+    threatHold *= Math.exp(-dt / (0.3 - 0.1 * stl));
     if (threat > threatHold) threatHold = threat; else threat = threatHold;
     var f0 = fear;
-    fear += (threat - fear) * (1 - Math.exp(-dt / (threat > fear ? 0.06 : 1.5 * T.calm)));
+    // (a real fright is felt at once; a half fright builds a little, so one uneven report from the mouse is not a scare)
+    fear += (threat - fear) * (1 - Math.exp(-dt / (threat > fear ? 0.06 - (fear < 0.45 && urg < 0.2 ? 0.028 : 0.04) * stl : 1.5 * T.calm * (1 - 0.3 * stl))));
     var rise = fear - f0;
+    /* (dial "habituate") Rushed again and again it minds less each time: it goes far, then less far, then less,
+       then not at all (hab: how used to it, a third more with each real rush). Once it does not mind at all a
+       clock starts that more rushes do not reset (hbCalm): nothing for about four seconds, then more and more, and
+       after eight it minds as it did and the count starts again. Left alone before that, it forgets in a few
+       seconds. hbS is what is in use: it follows half a second behind, so the rush that tips it is still felt */
+    hbPeak *= Math.exp(-dt / 0.3); hbBreak *= Math.exp(-dt / 0.6);
+    if (hbCalm >= 0) { hbCalm += pdt; if (hbCalm >= 8) { hbCalm = -1; hab = 0; hbV = 0; hbV0 = 0; } }
+    else { hbT += pdt; if (hbT > 3 && hab > 0) { hab -= pdt / 4; if (hab <= 0) { hab = 0; hbV = 0; hbV0 = 0; } } }
+    var hbNow = T.habituate > 0 ? (hbCalm >= 0 ? sstep(3.5, 8, hbCalm) : 1 - hab) : 1;
+    hbS += (hbNow - hbS) * (1 - Math.exp(-dt / 0.35));
+    if (!(pSee && vth > 200)) hbE = hbS + (1 - hbS) * hbBreak;
     escAge += dt;
-    if (rise > 0.003 && pOn && vfast > 200) {
+    if (rise > 0.003 && pSee && vth > 200) {
       var away = sstep(0.2 * R, 0.8 * R, dp);
-      var ivf = 1 / (vfast + 1e-3);
+      var ivf = 1 / (vth + 1e-3);
       // the side it is coming from
-      var tx0 = -dxp / dp * away - ptr.vx * ivf * (1 - away), ty0 = -dyp / dp * away - ptr.vy * ivf * (1 - away);
+      var tx0 = -dxp / dp * away - tvx * ivf * (1 - away), ty0 = -dyp / dp * away - tvy * ivf * (1 - away);
       thrX += (tx0 - thrX) * 0.5; thrY += (ty0 - thrY) * 0.5;
       var tl = Math.sqrt(thrX * thrX + thrY * thrY) || 1; thrX /= tl; thrY /= tl;
-      if (f0 < 0.1 || escAge > 0.7) {
+      var tw = toward > 0 ? toward : 0;
+      if (T.startle > 0) {
+        // (dial "startle") directly away. The way the thing has been going (averaged, so a hand's rough direction
+        // counts, not the last two frames of it), and away from where the thing is when it is not coming straight
+        // at it; if the thing is going the other way, simply away from it. No stepping aside, no curve. Chosen
+        // when the fright begins and trued up over its first tenth of a second, as the direction becomes plain
+        if (f0 < 0.1 || escAge < 0.1 || escAge > 0.7) {
+          var avl = Math.sqrt(avX * avX + avY * avY);
+          var hx = avl > 80 ? avX / avl : tvx * ivf, hy = avl > 80 ? avY / avl : tvy * ivf;
+          var wx = hx * (tw * (1 - 0.4 * away) - 0.6 * (1 - tw) * (1 - away)) + dxp / dp * away * (0.4 + 0.6 * (1 - tw));
+          var wy = hy * (tw * (1 - 0.4 * away) - 0.6 * (1 - tw) * (1 - away)) + dyp / dp * away * (0.4 + 0.6 * (1 - tw));
+          var wl = Math.sqrt(wx * wx + wy * wy);
+          if (wl < 0.05) { wx = dxp / dp; wy = dyp / dp; wl = 1; }
+          var eFresh = f0 < 0.1 || escAge > 0.7;
+          chooseDart(wx / wl, wy / wl, eFresh);
+          escX = escTX; escY = escTY;
+          if (f0 < 0.1) { ripT = 0; ripX = ptr.x; ripY = ptr.y; }
+        }
+      } else if (f0 < 0.1 || escAge > 0.7) {
         // away from it — and out of its path, if it is coming straight through
-        var nxp = -ptr.vy * ivf, nyp = ptr.vx * ivf;
+        var nxp = -tvy * ivf, nyp = tvx * ivf;
         var side = nxp * dxp + nyp * dyp;
         if (Math.abs(side) < 14) side = rayRoom(nxp, nyp) > rayRoom(-nxp, -nyp) ? 1 : -1;
         side = side > 0 ? 1 : -1;
-        var tw = toward > 0 ? toward : 0;
-        var wx = dxp / dp * away * (1 - 0.35 * tw) + nxp * side * (0.75 * tw * away + 1 - away);
-        var wy = dyp / dp * away * (1 - 0.35 * tw) + nyp * side * (0.75 * tw * away + 1 - away);
-        var wl = Math.sqrt(wx * wx + wy * wy) || 1;
-        chooseEscape(wx / wl, wy / wl);
+        var wx0 = dxp / dp * away * (1 - 0.35 * tw) + nxp * side * (0.75 * tw * away + 1 - away);
+        var wy0 = dyp / dp * away * (1 - 0.35 * tw) + nyp * side * (0.75 * tw * away + 1 - away);
+        var wl0 = Math.sqrt(wx0 * wx0 + wy0 * wy0) || 1;
+        chooseEscape(wx0 / wl0, wy0 / wl0);
         if (f0 < 0.1) { escX = escTX; escY = escTY; ripT = 0; ripX = ptr.x; ripY = ptr.y; }
       }
     }
@@ -817,20 +1081,137 @@
     }
     var ke = 1 - Math.exp(-dt / 0.16);
     escX += (escTX - escX) * ke; escY += (escTY - escY) * ke;
+    // (dial "startle") the flinch, all of it in the frame the fright arrives: the body pulls itself together
+    // (podsStep) and, when the fright is something rushing at it, it darts: out of the way at once, not by
+    // gathering speed. A small fright is a twitch, a real one a body length
+    startle *= Math.exp(-dt / 0.3);
+    stS += (startle - stS) * (1 - Math.exp(-dt / (startle > stS ? 0.1 : 0.14)));
+    fearS += (fear - fearS) * (1 - Math.exp(-dt / 0.14));
+    dartAge += dt; dartK *= Math.exp(-dt / 1.1);
+    /* The dart. It is off before the thing can reach it: ahead of it and out of its path (escX/escY), to a safe
+       distance. How far goes by how frightened it is (dGoal): a half fright is only a lean, a real one about two
+       and a half body radii. dartGiven is how much of that it has already been sent, so a fright that grows
+       sends it further and one that is fading sends it nowhere; a quarter of it is owed back afterwards. */
+    var dGoal = T.startle > 0 ? R * (0.7 + 0.28 * T.flee) * (1 / 1.176) * T.startle * (0.15 * fear + 1.85 * sstep(0.2, 0.65, fear)) * (hbE > 1 ? 1 : hbE) : 0;
+    if (dGoal < dartGiven) dartGiven = dGoal;
+    if (rise > 0.004 && T.startle > 0 && alive) {
+      startle += rise * 1.7 * T.startle * (0.3 + 0.7 * hbE); if (startle > 1) startle = 1;
+      if (pSee && vth > 200 && ptrHold > f0 && dGoal > dartGiven) {
+        var dj = dGoal - dartGiven; dartGiven = dGoal;
+        dartInX += escX * dj; dartInY += escY * dj;
+        backPx -= escX * dj * 0.25; backPy -= escY * dj * 0.25;
+        var bpl = backPx * backPx + backPy * backPy, bpM = 0.6 * R;
+        if (bpl > bpM * bpM) { bpl = bpM / Math.sqrt(bpl); backPx *= bpl; backPy *= bpl; }
+        backX = backY = 0;                                   // (an easing back that was under way is let go)
+        var dkT = sstep(0.1, 0.3, fear); if (dartK < dkT) dartK = dkT;
+        dartAge = 0;
+      }
+    }
+    if (dartInX !== 0 || dartInY !== 0) {
+      // what it has been sent reaches it over a few hundredths of a second: even the start of the dart has no edge
+      var kIn = 1 - Math.exp(-dt / 0.035), dix = dartInX * kIn, diy = dartInY * kIn;
+      dartInX -= dix; dartInY -= diy; dartQx += dix; dartQy += diy;
+      if (dartInX * dartInX + dartInY * dartInY < 0.01) { dartQx += dartInX; dartQy += dartInY; dartInX = dartInY = 0; }
+    }
+    dartDX = dartDY = 0;
+    if (dartQx !== 0 || dartQy !== 0 || dartVx !== 0 || dartVy !== 0) {
+      // no further than a safe distance; and where the edge of the screen is close ahead it veers along it, toward
+      // the side with more room, as a fish does at the glass, rather than stopping there
+      var dql = Math.sqrt(dartQx * dartQx + dartQy * dartQy);
+      if (dql > 1) {
+        if (dql > 2.8 * R) { dartQx *= 2.8 * R / dql; dartQy *= 2.8 * R / dql; dql = 2.8 * R; }
+        var dqx = dartQx / dql, dqy = dartQy / dql, dRm = rayRoom(dqx, dqy, R * 0.95);
+        if (dRm < dql && dRm < 0.9 * R) {
+          var dRa = rayRoom(dqx * 0.955 - dqy * 0.296, dqy * 0.955 + dqx * 0.296, R * 0.95);
+          var dRb = rayRoom(dqx * 0.955 + dqy * 0.296, dqy * 0.955 - dqx * 0.296, R * 0.95);
+          var dth = (dRa >= dRb ? 1 : -1) * 22 * (1 - dRm / (0.9 * R)) * dt;
+          dth = dth > 0.5 ? 0.5 : dth < -0.5 ? -0.5 : dth;
+          var dcs = Math.cos(dth), dsn = Math.sin(dth), drx = dartQx * dcs - dartQy * dsn;
+          dartQy = dartQy * dcs + dartQx * dsn; dartQx = drx;
+          drx = dartVx * dcs - dartVy * dsn; dartVy = dartVy * dcs + dartVx * dsn; dartVx = drx;
+        }
+      }
+      // a harder fright is a quicker dart; a small one is a lean
+      var wDart = 1 / (0.085 - 0.012 * startle - 0.03 * urg);
+      springStep(dartQx, dartVx, wDart, dt); dartDX = dartQx - spQ; dartQx = spQ; dartVx = spV;
+      springStep(dartQy, dartVy, wDart, dt); dartDY = dartQy - spQ; dartQy = spQ; dartVy = spV;
+      if (dartQx * dartQx + dartQy * dartQy < 0.01 && dartVx * dartVx + dartVy * dartVy < 4) dartQx = dartQy = dartVx = dartVy = 0;
+      // (never off the screen: what would take it past the margin is left out of this step)
+      var dMg = R * 0.95;
+      if (dartDX > 0) { if (ancX + dartDX > W - dMg) dartDX = ancX < W - dMg ? W - dMg - ancX : 0; }
+      else if (dartDX < 0) { if (ancX + dartDX < dMg) dartDX = ancX > dMg ? dMg - ancX : 0; }
+      if (dartDY > 0) { if (ancY + dartDY > H - dMg) dartDY = ancY < H - dMg ? H - dMg - ancY : 0; }
+      else if (dartDY < 0) { if (ancY + dartDY < dMg) dartDY = ancY > dMg ? dMg - ancY : 0; }
+    }
+    if (dartAge > 0.4 && (backPx !== 0 || backPy !== 0)) {
+      var bkG = pOn ? sstep(1.3 * R, 2.4 * R, dp) : 1;       // (not back toward a thing that is still right there)
+      backX += backPx * bkG; backY += backPy * bkG; backPx = backPy = 0;
+    }
+    if (backX !== 0 || backY !== 0 || backVx !== 0 || backVy !== 0) {
+      // the leap is over and nothing more has come: it eases part of the way back, and that is where it settles
+      springStep(backX, backVx, 1 / 0.3, dt); var bkx = backX - spQ; backX = spQ; backVx = spV;
+      springStep(backY, backVy, 1 / 0.3, dt); var bky = backY - spQ; backY = spQ; backVy = spV;
+      dartDX += bkx; dartDY += bky; wpX += bkx; wpY += bky;
+      if (backX * backX + backY * backY < 0.01 && backVx * backVx + backVy * backVy < 1) backX = backY = backVx = backVy = 0;
+    }
     if (fear * 0.9 > wary) wary = fear * 0.9; else wary -= wary * dt / 3.2;
     if (rise > 0) trust *= 1 - 0.6 * rise;
     // the near side pulls in
-    var dT = fear * 0.9;
-    dentA += (dT - dentA) * (1 - Math.exp(-dt / (dT > dentA ? 0.07 : 0.45)));
+    var dT = fear * 0.9 * (1 - 0.6 * (dartK > 1 ? 1 : dartK));     // (in a dart it streamlines; it does not clench)
+    dentA += (dT - dentA) * (1 - Math.exp(-dt / (dT > dentA ? 0.07 + 0.09 * stl : 0.45)));
     dentX = cX + thrX * 1.05 * R; dentY = cY + thrY * 1.05 * R;
 
     /* curiosity: a slow, present pointer that is not busy elsewhere. Gentle contact builds trust */
     var ct = 0;
+    var stillP = pOn && speed < 10 && (bore > 0.5 || (nov < 0.1 && dp < 1.25 * R));
+    bore += ((stillP ? 1 : 0) - bore) * (1 - Math.exp(-dt / (stillP ? 9 : 0.5)));
     if (pOn) {
-      var ef = edge * (1 / 340) / T.eager; ef *= ef;
-      ct = (1 - sstep(330, 760, speed)) / (1 + ef * ef) * (1 - 0.8 * wary) * (1 - fear);
+      var ef = edge / (noticeR * T.eager); ef *= ef;
+      ct = (1 - sstep(330, 760, speed)) / (1 + ef * ef) * (1 - 0.8 * wary) * (1 - fear) * (1 - Math.min(1, 1.15 * bore * T.bored));
+      ct *= 1 - (dartK > 0.667 ? 1 : 1.5 * dartK) * (T.startle > 1 ? 1 : T.startle);     // ...nor does it come straight back to the thing it fled
     }
-    cur += (ct - cur) * (1 - Math.exp(-dt / (ct > cur ? 0.3 / T.eager : 0.8)));
+    cur += (ct - cur) * (1 - Math.exp(-dt / (ct > cur ? 0.2 / T.eager : 0.8)));
+    // what is new: a pointer that has just come, or has gone somewhere else while it was not with it. How new
+    // goes by how far off it is: one that turns up on it or beside it is simply met, and the first stop is never
+    // further off than about three fifths of the way there
+    if (pOn) {
+      // (dial "explore") a new way over begins when the pointer has just come, or has got well away from it
+      // (the pointer has gone somewhere else, that is: its own dart back from a thing it is sniffing does not count.
+      // After a fright it comes back its wary way, never at a rush)
+      if (dp < 1.3 * R) { apNear = true; apPX = ptr.x; apPY = ptr.y; }
+      var apMx = ptr.x - apPX, apMy = ptr.y - apPY;
+      if (ptrGoneT > 0.8 || apNew || (apNear && dp > 2.3 * R && apMx * apMx + apMy * apMy > 2.25 * R * R)) {
+        var apX = T.explore > 1 ? T.explore - 1 : 0;      // (above 1 the dial asks for more of it: fewer rushes, more stops)
+        var apRush = !apNew && rnd() < 0.2 * (1 - 1.2 * apX);
+        apNear = false; apNew = false; apPX = ptr.x; apPY = ptr.y;
+        apPace = apRush ? 0.95 + 0.25 * rnd() : 0.52 + 0.38 * rnd();
+        apWait = apRush ? 0.04 + 0.14 * rnd() : 0.1 + 0.6 * rnd() * rnd();
+        apWeave = apRush ? 0.15 * rnd() : 0.35 + 0.65 * rnd();
+        apPh = rnd() * TWO_PI; apPh2 = rnd() * TWO_PI; apFq = 0.4 + 0.45 * rnd(); apSide = rnd() < 0.5 ? -1 : 1;
+        apArc = apRush ? 0 : (rnd() - 0.5) * 2.4;        // it comes round a little to one side, and gives that up as it arrives
+        apStopAt = !apRush && rnd() < 0.45 + 0.7 * apX ? 0.35 + 0.35 * rnd() : -1;
+        apStopT = 0.5 + 0.4 * rnd(); apStopLeft = 0; apDist0 = dp; apT = 0; apGoK = 1; apLive = true;
+      }
+      var jx = ptr.x - probeX, jy = ptr.y - probeY, jd = Math.sqrt(jx * jx + jy * jy);
+      if (dp < 1.25 * R) { probeX = ptr.x; probeY = ptr.y; }              // while it is with it, "here" moves along
+      else if (ptrGoneT > 3 || jd > 1.5 * R) {
+        var nv = clamp((ptrGoneT > 3 ? dp : jd) / (3.5 * R), 0.35, 1) * (1 - 0.5 * trust);
+        var nvNear = (0.62 * dp / R - 0.6) * (1 / 1.3);
+        if (nv > nvNear) nv = nvNear > 0 ? nvNear : 0;
+        if (nv > novTo) novTo = nv;
+      }
+      ptrGoneT = 0;
+    } else { ptrGoneT += dt; sniffT = 0; dwellT = 0; pauseT = 0; goK = 1; }
+    // a fright makes the thing new again: once the fright is over, and as new as the distance it fled
+    if (rise > 0.02) frightNew = 1;
+    if (frightNew && fear < 0.15 && rise <= 0) {
+      frightNew = 0;
+      var nvF = (0.62 * dp / R - 0.6) * (1 / 1.3); if (nvF > 0.7) nvF = 0.7;
+      if (pOn && nvF > novTo) novTo = nvF;
+      if (pOn) apNew = true;
+    }
+    novTo -= novTo * dt / 7;                                   // ...and time near it makes it familiar
+    nov += (novTo - nov) * (1 - Math.exp(-dt / (novTo > nov ? 0.12 : 0.4)));
     var gentle = pOn && speed < 320 && dp < R * 1.25 && fear < 0.2;
     trust += ((gentle ? 1 : 0) - trust) * (1 - Math.exp(-dt / (gentle ? 4.5 : 30)));
     attn -= attn * dt / 2.2;
@@ -878,8 +1259,77 @@
         var lead = dp - D_LEAD * R; if (lead < 0) lead = 0;
         var sp = K_SIT * dp * still + K_LEAD * lead * gin;
         if (sp > V_FOLLOW) sp = V_FOLLOW;
+        // (dial "sniff") while the thing is new it does not go straight in: it holds off at a distance that shrinks
+        // with every look, and each look ends in a dart back
+        var nb = sstep(0.06, 0.25, nov) * (T.sniff > 0.25 ? 1 : 4 * T.sniff), sdx = 0;
+        var rK = R * (1 / 130); if (rK > 1) rK = 1;          // a small body (a phone) makes small moves
+        quickK = nb;
+        if (nb > 0) {
+          var dax = ancX - ptr.x, day = ancY - ptr.y, dpa = Math.sqrt(dax * dax + day * day);
+          var dStand = R * (0.6 + 1.3 * nov * T.sniff), err = dpa - dStand;
+          var spI = 2.7 * err;
+          var vr = V_FOLLOW * (0.75 + 0.95 * nov);          // the first rush is the fast one; each return is more careful
+          // (dial "explore") ...and a slow day's rush is not much of a rush
+          var apP1 = apPace + 0.3 * trust; if (apLive && apP1 < 1) vr *= 1 - 0.45 * (1 - apP1) * (T.explore > 1 ? 1 : T.explore);
+          if (spI > vr) spI = vr; else if (spI < -150 * rK) spI = -150 * rK;
+          if (pauseT > 0) pauseT -= dt;
+          goK += ((pauseT > 0 ? 0.08 : 1) - goK) * (1 - Math.exp(-dt / (pauseT > 0 ? 0.07 : 0.3)));
+          if (spI > 0) spI *= goK;
+          if (sniffT > 0) {
+            // the dart back: out fast with a swerve, eased at both ends
+            var su2 = 1 - sniffT / sniffDur, bell = Math.sin(Math.PI * su2); bell *= bell;
+            spI = -sniffV * bell; sdx = sniffSide * 0.6 * sniffV * bell;
+            sniffT -= dt;
+            if (sniffT <= 0) { sniffT = 0; dwellT = 0; pauseT = 0.16 + 0.26 * rnd(); goK = 0.08; }
+          } else if (err < 0.22 * R && err > -0.35 * R) {
+            // it has come up to it: a moment of reaching out (the lobes lean in by themselves), then the start
+            dwellT += dt; apLive = false;         // it has got there: the way over is done
+            if (dwellT > dwellFor) {
+              sniffDur = 0.55 + 0.25 * rnd(); sniffT = sniffDur;
+              sniffV = (105 + 90 * nov) * (0.8 + 0.4 * rnd()) * rK * (T.sniff > 1.5 ? 1.5 : T.sniff);
+              sniffSide = rnd() < 0.5 ? -1 : 1; dwellFor = 0.2 + 0.4 * rnd();
+              novTo *= 0.47;                      // each look leaves it less wary: it will stop closer next time
+              probeX = ptr.x; probeY = ptr.y;     // ...and this is where the thing now is
+            }
+          } else {
+            dwellT = 0;
+            if (err < 0) novTo -= novTo * dt / 0.6;      // closer than it would have stopped, and nothing happened: it stops minding
+          }
+          sp += (spI - sp) * nb;
+        } else { sniffT = 0; dwellT = 0; }
+        // (dial "explore") the far part of the way is its own each time: at this approach's pace (a familiar hand
+        // quickens it, wariness slows it), slower the further there is to go, after a look, weaving, with perhaps
+        // one stop to look again. Within a couple of body lengths none of this applies
+        var exK = T.explore > 1 ? 1 : T.explore, swv = 0;
+        if (dp < 1.2 * R) apLive = false;
+        var farK = exK > 0 && apLive ? sstep(1.3 * R, 2.4 * R, dp) * exK : 0;
+        if (farK > 0 && sp > 0 && sniffT <= 0) {
+          apT += dt;
+          var apX2 = T.explore > 1 ? T.explore - 1 : 0;
+          var pace = (apPace + 0.3 * trust) * (1 - 0.3 * wary) * (1 - 0.5 * apX2);
+          pace = pace < 0.22 ? 0.22 : pace > 1.2 ? 1.2 : pace;
+          pace *= 1 - 0.2 * sstep(3.5 * R, 7 * R, dp);
+          // behind the photos it cannot be seen: it does not dawdle there, and it does not stop there to look
+          var apHid = open0 < 0.3 && openness(ancX, ancY, true) > 0.3 ? 1 - sstep(0, 0.3, open0) : 0;
+          if (pace < 0.85) pace += (0.85 - pace) * apHid;
+          if (apStopAt > 0 && dp < apStopAt * apDist0 && open0 > 0.3 && dp > 2.6 * R) { apStopLeft = apStopT; apStopAt = -1; }
+          if (apStopLeft > 0) apStopLeft -= dt;
+          var apW = apWait * (1 + 1.5 * apX2);
+          var goT = apStopLeft > 0 ? 0.05 : 0.2 + 0.8 * sstep(apW, apW + 0.3, apT);
+          apGoK += (goT - apGoK) * (1 - Math.exp(-dt / (goT < apGoK ? 0.12 : 0.32)));
+          var shp = pace * apGoK;
+          // two swings that never line up the same way twice, and the lean to one side: a wander, not a slalom
+          var apSw = 0.62 * Math.sin(apPh + TWO_PI * apFq * apT) + 0.38 * Math.sin(apPh2 + TWO_PI * apFq * 1.71 * apT) + apArc * sstep(2.4 * R, 4.5 * R, dp);
+          swv = apSide * apWeave * 0.5 * sp * shp * apSw * (1 + 0.8 * apX2) * farK;
+          sp *= 1 + (shp - 1) * farK;
+        } else if (farK <= 0) apGoK += (1 - apGoK) * (1 - Math.exp(-dt / 0.3));
         sp *= cur * calm * T.follow;
-        vx -= dxp / dp * sp; vy -= dyp / dp * sp;
+        sdx = sdx * cur * calm * nb * T.follow * (1 / 1.5) + swv * cur * calm * T.follow;
+        var slew = 1500 * dt, slewUp = 1000 * dt;
+        spF = sp > spF + slewUp ? spF + slewUp : sp < spF - slew ? spF - slew : sp;
+        sdF = sdx > sdF + slew ? sdF + slew : sdx < sdF - slew ? sdF - slew : sdx;
+        vx -= dxp / dp * spF; vy -= dyp / dp * spF;
+        vx -= dyp / dp * sdF; vy += dxp / dp * sdF;
       }
       if (MOBILE) vy += clamp((homeY - ancY) * 0.55, -120, 120) * wW;     // phones: home is the open lower part
       // a steady drift down the slope away from content and edges (hardly any while curious: it will
@@ -899,25 +1349,37 @@
       vx *= holdK; vy *= holdK;                 // (dial "hold") felt, not chased: everything gentle waits; flight does not
       if (fear > 0.02) {
         // a mild fright leans away; a real one glides off
-        var fl = V_FLEE * fleeK * T.flee * fear * (0.4 + 0.6 * fear);
+        var fl = V_FLEE * fleeK * T.flee * fear * (0.4 + 0.6 * fear) * (1 - 0.92 * Math.min(1, 3 * dartK) * stl);
         vx += escX * fl; vy += escY * fl;
       }
     }
     var m = wallMargin(), wk = 3 * (1 - 0.8 * cur * calm) * (1 - (1 - holdK) * calm);
+    wk *= 1 - (dartK > 0.667 ? 1 : 1.5 * dartK) * stl;       // (after a dart the edge of the screen does not spring it straight back)
     if (ancX < m) vx += (m - ancX) * wk; else if (ancX > W - m) vx -= (ancX - (W - m)) * wk;
     var mB = homeBand ? Math.min(m, H - homeY) : m;          // phones: the wall never holds it above its own band
     if (ancY < m) vy += (m - ancY) * wk; else if (ancY > H - mB) vy -= (ancY - (H - mB)) * wk;
     vdX = vx; vdY = vy;
-    var kr = 1 - Math.exp(-dt / (0.28 - 0.17 * fear));
+    if (!(pOn && cur > 0.01)) { quickK = 0; sniffT = 0; dwellT = 0; pauseT = 0; spF *= Math.exp(-dt / 0.16); sdF *= Math.exp(-dt / 0.16); }
+    var qk = 0.75 * quickK * cur; if (fear > qk) qk = fear;     // quick on its feet when frightened, and while it investigates
+    var kr = 1 - Math.exp(-dt / (0.28 - 0.17 * qk));
+    if (dartAge < 0.3) { var krD = 1 - Math.exp(-dt / 0.07); if (krD > kr) kr = krD; }    // the leap is the whole of its going: what it was doing before stops
     bvx += (vx - bvx) * kr; bvy += (vy - bvy) * kr;
     var bs = Math.sqrt(bvx * bvx + bvy * bvy);
     // the dials may ask for more, but the body never outruns what its lobes can carry (520 px/s) or it tears
     var vmax = Math.min(480, (310 + 110 * fear) * Math.max(1, T.flee, T.follow));
     if (bs > vmax) { bvx *= vmax / bs; bvy *= vmax / bs; }
-    ancX += bvx * dt; ancY += bvy * dt;
+    var ax0 = ancX + bvx * dt, ay0 = ancY + bvy * dt;
+    ancX = ax0 + dartDX; ancY = ay0 + dartDY;
     var hm = Math.min(R * 0.5 + 6, W * 0.4, H * 0.4);
-    if (ancX < hm) { ancX = hm; if (bvx < 0) bvx = 0; } else if (ancX > W - hm) { ancX = W - hm; if (bvx > 0) bvx = 0; }
-    if (ancY < hm) { ancY = hm; if (bvy < 0) bvy = 0; } else if (ancY > H - hm) { ancY = H - hm; if (bvy > 0) bvy = 0; }
+    if (ancX < hm) { ancX = hm; if (bvx < 0) bvx = 0; if (dartQx < 0) dartQx = 0; if (dartVx < 0) dartVx = 0; }
+    else if (ancX > W - hm) { ancX = W - hm; if (bvx > 0) bvx = 0; if (dartQx > 0) dartQx = 0; if (dartVx > 0) dartVx = 0; }
+    if (ancY < hm) { ancY = hm; if (bvy < 0) bvy = 0; if (dartQy < 0) dartQy = 0; if (dartVy < 0) dartVy = 0; }
+    else if (ancY > H - hm) { ancY = H - hm; if (bvy > 0) bvy = 0; if (dartQy > 0) dartQy = 0; if (dartVy > 0) dartVy = 0; }
+    // what the dart actually moved it by this frame (a wall may have stopped it): the pods and the rods are moved by the same
+    if (dartDX !== 0 || dartDY !== 0) {
+      dartDX = ancX - ax0; dartDY = ancY - ay0;
+      if (dartDX * dartDX + dartDY * dartDY < 1e-6) dartDX = dartDY = 0;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -947,6 +1409,31 @@
     var bK = bindK, U = bodyR;
     var aX = ancX, aY = ancY, cX = repX, cY = repY;
     var sinkNow = SINK * (life === LIFE_GATHER ? 1.3 : 1), IRU = 1 / SINK_R;
+    // (dial "together") when the body travels its rods keep up: part of its travel reaches them at once instead of
+    // through each rod's own lag; rods that have fallen out behind are carried along in its wake and close in faster
+    // what the anchor really does: its travel, and a leap (or the easing back after one). A leap carries every rod
+    // the body holds: all of it while it is slow, all but an eighth when it is fast, and that eighth each rod makes
+    // up in its own time (the body flows, it is not slid; and nothing is left to pile up against the wall behind it)
+    var tvx = bvx, tvy = bvy, dSp = 0, dvx = 0, dvy = 0, dRig = 0, dLag = 0;
+    if (dt > 0 && (dartDX !== 0 || dartDY !== 0)) {
+      dvx = dartDX / dt; dvy = dartDY / dt; tvx += dvx; tvy += dvy;
+      dSp = Math.sqrt(dvx * dvx + dvy * dvy);
+      dLag = 0.12 * sstep(150, 600, dSp); dRig = 1 - dLag;
+    }
+    var kTg = T.together, bSpd = Math.sqrt(tvx * tvx + tvy * tvy);
+    var tgRigid = kTg > 0 ? Math.min(0.6, 0.5 * kTg) : 0;
+    if (stS > 0.003) tgRigid = Math.min(0.85, tgRigid + 0.4 * stS);             // (dial "startle") ...and nearly as one in a flinch
+    var tgPull = (1 + kTg * (0.5 + bSpd * (1 / 220))) * (1 + 1.6 * dartK);      // after a dart whatever was left behind is back at once
+    var tgEnt = kTg > 0 ? Math.min(1, 0.85 * kTg) : 0, tgR0 = 1.6 * U, tgIR = 1 / (3.4 * U);
+    if (dSp > 30) tgEnt = 1;                       // in a leap what it does not hold fast goes with it too
+    // (dial "softEdge") the outline fades out instead of ending in a bright line: rods at the rim are shaded as
+    // if they stood in the crowd (inside, rods dim each other; at the rim nothing did), and the outermost fringe,
+    // with any rod that has strayed outside, is dimmer still
+    seIn += ((life === LIFE_ALIVE || life === LIFE_DISSOLVE ? 1 : 0) - seIn) * (1 - Math.exp(-dt / 1.5));
+    var seK = T.softEdge, seFade = seK > 0 ? Math.min(0.9, 0.62 * seK) * seIn : 0, seIF = 1 / (F1 * T.edge);
+    var seLit = seK > 0 ? Math.min(1, seK) * seIn : 0;
+    var csm = cSm, seIRho = 1 / (rhoIn > 1 ? rhoIn : 1);
+    var zMix = T.layers, zJit = 0.69 * zMix * Math.sqrt(dt);      // a random walk that crosses the depth in about half a minute
     // ambient noise (what unbound particles drift on)
     var n1x = noiseK[0] * SK, n1y = noiseK[1] * SK, n1p = ((noiseK[2] * simT + noiseK[3]) % TWO_PI) * SK + SQ, n1ex = noiseK[4], n1ey = noiseK[5];
     var n2x = noiseK[6] * SK, n2y = noiseK[7] * SK, n2p = ((noiseK[8] * simT + noiseK[9]) % TWO_PI) * SK + SQ, n2ex = noiseK[10], n2ey = noiseK[11];
@@ -968,23 +1455,69 @@
     var pOn = ptr.on && !ptr.blocked && (life === LIFE_ALIVE || life === LIFE_GATHER);
     var ptx = ptr.x, pty = ptr.y;
     var psp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy);
-    var cpl = 0.85 / (1 + (psp * psp) / (270400 * T.grip * T.grip));   // gentle strokes couple well; a fast sweep slips through
+    var vs2 = 270400 * T.grip * T.grip;
+    var cpl = 0.85 / (1 + (psp * psp) / vs2);                 // gentle strokes couple well; (strike 0) a fast sweep slips through
+    var PW2 = PW_R * PW_R * T.reach * T.reach, IPW2 = 1 / PW2, PP2 = PP_R * PP_R * T.reach * T.reach * T.furrow * T.furrow, IPP2 = 1 / PP2;
+    /* (dial "strike") However fast the pointer goes, the rods in its way are moved. What a pass does is counted
+       along the path it covered, not by the time it spent there: every rod within reach of the stretch covered
+       this frame takes up its share of the stroke's motion, the rods right in its way are moved clear of it (a
+       furrow, as a slow stroke leaves), and the faster it came the further they are flung aside. Below about
+       520 px/s none of this runs: a stroke is what it was. */
+    var stK = T.strike, stOne = stK > 1 ? 1 : stK;
+    var sgOn = false, sgx = 0, sgy = 0, sgL = 0, stKap = 0, stKf = 0, stClr = 0, stJ = 0, stSd = 0;
+    if (stK > 0 && pOn && dt > 0) {
+      if (psp * psp > vs2) {
+        // faster than the stroke it grips best: it hands over what that stroke does, and a little more with speed
+        var stV = Math.sqrt(vs2) / psp, stR = 1 - stV;
+        cpl += (0.425 * stV * (1 + 0.3 * stK * stR * stR) - cpl) * stOne;
+      }
+      var stRamp = sstep(520, 900, psp) * stOne;
+      if (stRamp > 0 && segL > 0.5) {
+        sgOn = true; sgL = segL; sgx = (ptx - segX) / sgL; sgy = (pty - segY) / sgL;
+        stKap = 9 * T.drag / Math.sqrt(vs2) * stRamp;         // per px of path: about what the best-gripped stroke hands over per px
+        stKf = stRamp * (1 - Math.exp(-sgL * (1 / 26)));      // the share of the clearing done this frame
+        var stFast = sstep(1200, 4500, psp) * T.fling;
+        stClr = Math.sqrt(PP2) * (T.part > 1 ? 1 : T.part) * (1 + 0.45 * stFast);
+        if (stClr > 0.55 * U) stClr = 0.55 * U;               // (whatever the furrow and reach dials say: it is cut, not blown open)
+        stJ = 110 * sstep(500, 2600, psp) * T.fling * (stK > 1 ? stK : 1);
+        stSd = 50 * stFast * (stK > 1 ? stK : 1);             // px/s: what the rods either side of a very fast pass are handed, outward
+      }
+    }
     var wsp = cpl / (T.speed > 1 ? T.speed : 1);              // what it hands a rod never outruns the cursor on screen
     var wvx = ptr.vx * wsp, wvy = ptr.vy * wsp;
-    var PW2 = PW_R * PW_R * T.reach * T.reach, IPW2 = 1 / PW2, PP2 = PP_R * PP_R * T.reach * T.reach * T.furrow * T.furrow, IPP2 = 1 / PP2;
+    var swx = sgx * psp * wsp, swy = sgy * psp * wsp;         // ...and the same along the stretch itself
     var pDrag = (6 + 6 * Math.min(1, psp / 300)) * dt * Math.min(1, psp / 40) * T.drag;
     var pPush = 125 * Math.min(1, psp / 240) * T.part;
     var kUp = 1 - Math.exp(-dt / 0.22), kDn = 1 - Math.exp(-dt / (1.4 * T.glow));
-    var gain = 0.92 * (1 + 0.14 * fear) * T.bright;
+    var gain = 0.92 * (1 + 0.14 * fearS) * T.bright * (1 - 0.17 * restK);
     // the dials, hoisted out of the loop
-    var tStream = T.stream, tTum = TUMBLE * T.tumble, tTurn = T.turn, tLen = T.rodLen, tWid = T.rodWidth;
+    var tStream = T.stream * (1 - 0.45 * restK), tTum = TUMBLE * T.tumble, tTurn = T.turn, tLen = T.rodLen, tWid = T.rodWidth;
+    var dpK = 1 + T.depth;                      // (dial "depth") how much the near layer stands out from the far one
     var tFlash = 0.75 * T.flash, tComb = T.comb, tStand = T.stand, wakeK = WAKE_DECAY / T.linger;
     var tTrace = T.trace, tSnap = T.snap, tSpark = T.spark;
+    // a fast pass that reaches the body lights the rods it strikes less than a stroke lights them: struck all at
+    // once, fully lit, they are a white band, and that reads as a flash (stHot: how lately such a pass came)
+    if (sgOn) {
+      var shx = cX - ptx, shy = cY - pty, shs = shx * sgx + shy * sgy;
+      shs = shs < -sgL ? -sgL : shs > 0 ? 0 : shs;
+      shx -= shs * sgx; shy -= shs * sgy;
+      var shR = U + 0.5 * Math.sqrt(PW2);
+      if (shx * shx + shy * shy < shR * shR) { var shT = sstep(900, 2400, psp); if (shT > stHot) stHot = shT; }
+    }
+    if (dt > 0) stHot *= Math.exp(-dt / 0.5);
+    var litCap = (tFlash + tSpark) * (1 - 0.6 * stHot);
+    // (tkHot: how lately a pass fast enough to strike came; the wall takes up a current only then, or after a dart.
+    // A slow stroke's current is left exactly as it was)
+    if (sgOn && stRamp > tkHot) tkHot = stRamp;
+    if (dt > 0) tkHot *= Math.exp(-dt / 1.2);
+    var tkK = tkHot > 0.4 ? 1 : tkHot * 2.5;
+    var tkD = dartK * 3; if (tkD > 1) tkD = 1; if (tkD > tkK) tkK = tkD;
     var tRecK = wakeK * (T.recover - 1);        // (dial "recover") 0 at the default
     var kpMax = Math.min(0.95, 0.6 * Math.max(1, T.drag));
     var pdx = psp > 1 ? ptr.vx / psp : 0, pdy = psp > 1 ? ptr.vy / psp : 0, pMove = psp > 200 ? 1 : psp * (1 / 200);
     var hzv = HZV * U;
     var ripOn = ripA > 0.02, ripR = ripT * 520, irw = 1 / (0.55 * U), rpx = ripX, rpy = ripY, ripK = ripA;
+    var wvN = waveN, wvIw = 1 / (0.42 * U), wvTip = T.waveTip, wvLine = 1 - T.waveTip;
     var tSc = simT;
     var grid = gAcc, cnt = cAcc, gsm = gSm, gdim = gDim, pgx = PGX, pgy = PGY, idref = 1 / DENS_REF;
     var gw = GW, icell = ICELL, Wl = W, Hl = H, gxm = GW - 1.001, gym = GH - 1.001;
@@ -1008,7 +1541,9 @@
       var hold = (1 - le) * bK;
       var F = 0, svx = 0, svy = 0, e1x = 0, e1y = 0, e2x = 0, e2y = 0, d1 = 0, d2 = 0;
       var vfx = 0, vfy = 0;          // flow it is carried by (followed with inertia)
+      var rgx = 0, rgy = 0;          // (dial "together") the share of the body's travel it gets at once
       var ddx = 0, ddy = 0;          // overdamped pushes: membrane, pressure, the pointer parting it
+      var wpx = 0, wpy = 0;          // ...of which the wall and the crowd (kept: what runs into them is taken up by them)
       var cvx = 0, cvy = 0, dzv = 0;
 
       if (hold > 0.003) {
@@ -1048,9 +1583,19 @@
         var s2 = env * SINT[(c2x * rx + c2y * ry + c2p + c2z * z) & SMASK];
         vfx = bc * (cvx + ux - th * uy + s1 * c1ax + s2 * c2ax);
         vfy = bc * (cvy + uy + th * ux + s1 * c1ay + s2 * c2ay);
+        if (tgRigid > 0) { rgx = bc * cvx * tgRigid; rgy = bc * cvy * tgRigid; vfx -= rgx; vfy -= rgy; }
+        if (tgEnt > 0 && bc < hold) { var miss = (hold - bc) * tgEnt; rgx += bvx * miss; rgy += bvy * miss; }
+        if (dSp > 0) { rgx += hold * dvx * dRig; rgy += hold * dvy * dRig; vfx += bc * dvx * dLag; vfy += bc * dvy * dLag; }
         // ...and it turns over at the ends (this is what keeps the fountain divergence-free)
         dzv = bc * 0.5 * (1 - z * z) * (d1 + d2 * z) * tStream;
         z += dzv * dt;
+        if (zMix > 0) {
+          // (dial "layers") a rod that reaches the top or bottom face of the drop is turned back in, and each
+          // wanders in depth by a step too small to see (a rod's depth sets its size and brightness, so a jump
+          // would show). Without this they collect on the two faces over the minutes and pile up along the rim
+          z += zJit * (rnd() - 0.5);
+          if (z > 0.985) z = 1.97 - z; else if (z < -0.985) z = -1.97 - z;
+        }
         z = z > 1 ? 1 : z < -1 ? -1 : z;
         DZ[i] = z;
       }
@@ -1069,6 +1614,7 @@
           var w00 = (1 - bx) * (1 - by), w10 = bx * (1 - by), w01 = (1 - bx) * by, w11 = bx * by;
           ddx += hold * (pgx[g0] * w00 + pgx[g0 + 1] * w10 + pgx[g1] * w01 + pgx[g1 + 1] * w11);
           ddy += hold * (pgy[g0] * w00 + pgy[g0 + 1] * w10 + pgy[g1] * w01 + pgy[g1 + 1] * w11);
+          wpx = ddx; wpy = ddy;
         }
         /* far field: drawn toward the nearest part of the body (a soft minimum over the pods),
            along routes that curve the same way for neighbours — strands, not spokes */
@@ -1080,7 +1626,11 @@
             fw += aw; fxs += aw * e1 * ie; fys += aw * e2 * ie; fds += aw * ee * ie;
           }
           var ifw = 1 / fw, dbar = fds * ifw;
-          var pull = sinkNow * (dbar < SINK_R ? dbar * IRU : 1) * (1 - F * IF_FAR) * hold;
+          var pull = sinkNow * (dbar < SINK_R ? dbar * IRU : 1) * (1 - F * IF_FAR) * hold * tgPull;
+          if (tgEnt > 0 && F <= 1e-5) {
+            var ent = tgEnt * hold * (dbar < tgR0 ? 1 : 1 - (dbar - tgR0) * tgIR);
+            if (ent > 0) { rgx += tvx * ent; rgy += tvy * ent; }
+          }
           var cth = 0.9 * a1 * (dbar > 170 ? 1 : dbar * (1 / 170)) * SK;
           var sth = SINT[cth & SMASK], cch = SINT[(cth + SQ) & SMASK];
           var fx0 = fxs * ifw, fy0 = fys * ifw;
@@ -1101,12 +1651,23 @@
       /* momentum: a current left by the pointer (bound), or ballistic flight (loose) */
       var mx = MX[i], my = MY[i];
       var kd = (b * wakeK + (1 - b) * (FREE_DRAG + Math.sqrt(mx * mx + my * my) * FREE_DRAG2)) * dt;
+      // a current that runs into the wall (or into the crowd) is taken up by it. Without this every rod with the
+      // same push comes to rest on the same line just inside the rim, and the line shows: a bright arc
+      var wOp = mx * wpx + my * wpy;
+      if (wOp < 0 && b > 0 && tkK > 0.01) kd -= wOp / (Math.sqrt(mx * mx + my * my) + 20) * b * 0.09 * dt * tkK;
       kd = kd / (1 + kd);
       mx -= mx * kd; my -= my * kd;
       var cmbF = 0;                 // how firmly the moving pointer is brushing this rod
       var nearF = 0;                // how much it is still under the pointer's reach
       if (pOn) {
-        var qx = x - ptx, qy = y - pty, d2p = qx * qx + qy * qy;
+        var qx = x - ptx, qy = y - pty, stAl = 0, stOff = 0;
+        if (sgOn) {
+          // measured from the nearest point of the stretch it covered this frame, not only from where it is now
+          stAl = qx * sgx + qy * sgy;
+          var stNr = stAl < -sgL ? -sgL : stAl > 0 ? 0 : stAl;
+          qx -= stNr * sgx; qy -= stNr * sgy; stOff = stAl - stNr;
+        }
+        var d2p = qx * qx + qy * qy;
         if (d2p < PW2) {
           var f = 1 - d2p * IPW2; f *= f;
           nearF = f;
@@ -1114,9 +1675,39 @@
           var kp = pDrag * f; if (kp > kpMax) kp = kpMax;
           kp *= b;
           mx += (wvx - mx) * kp; my += (wvy - my) * kp;
+          if (sgOn) {
+            // its share of the pass: the same falloff summed along the stretch (in closed form), so the total over
+            // a pass is the same however the frames happen to cut it up
+            var stA = 1 - (d2p - stOff * stOff) * IPW2, stHc = Math.sqrt(stA * PW2);
+            var stLo = -sgL - stAl, stHi = -stAl;
+            if (stLo < -stHc) stLo = -stHc;
+            if (stHi > stHc) stHi = stHc;
+            if (stHi > stLo) {
+              var stL2 = stLo * stLo, stH2 = stHi * stHi;
+              var stG = stA * stA * (stHi - stLo) - 0.6666667 * stA * IPW2 * (stH2 * stHi - stL2 * stLo) +
+                0.2 * IPW2 * IPW2 * (stH2 * stH2 * stHi - stL2 * stL2 * stLo);
+              var stKs = (1 - Math.exp(-stKap * stG)) * (0.3 + 0.7 * b);
+              mx += (swx - mx) * stKs; my += (swy - my) * stKs;
+              if (stSd > 0 && d2p > 4) { var stQ = stSd * stKs / Math.sqrt(d2p); mx += qx * stQ; my += qy * stQ; }
+            }
+          }
           if (d2p < PP2) {
             var fp = 1 - d2p * IPP2; fp *= fp * pPush / Math.sqrt(d2p + 9);
             ddx += qx * fp; ddy += qy * fp;
+            if (sgOn) {
+              // the furrow: a rod in its way is moved clear now, each to its own distance (so the furrow has no
+              // drawn edge), and flung on by as much of the way as it was moved
+              var stD = Math.sqrt(d2p), stC = stClr * (0.5 + 0.4 * PH[i]);
+              if (stD < stC) {
+                var stUx, stUy;
+                if (stD > 0.7) { stUx = qx / stD; stUy = qy / stD; }
+                else if (PH[i] > 0.5) { stUx = -sgy; stUy = sgx; }
+                else { stUx = sgy; stUy = -sgx; }
+                var stGo = (stC - stD) * stKf, stT = stJ * stGo / stC;
+                x += stUx * stGo; y += stUy * stGo;
+                mx += stUx * stT; my += stUy * stT;
+              }
+            }
           }
         }
       }
@@ -1131,9 +1722,12 @@
       /* inertia: each grain follows the flow with its own lag */
       var ki = dt * ITAU[i]; ki = ki / (1 + ki);
       var pvx = PVX[i], pvy = PVY[i];
+      // ...and the same for what a rod still carries of the body's travel when the body brakes
+      var pOp = pvx * wpx + pvy * wpy;
+      if (pOp < 0 && b > 0 && tkK > 0.01) { ki -= pOp / (Math.sqrt(pvx * pvx + pvy * pvy) + 20) * b * 0.05 * dt * tkK; if (ki > 0.9) ki = 0.9; }
       pvx += (vfx - pvx) * ki; pvy += (vfy - pvy) * ki;
       PVX[i] = pvx; PVY[i] = pvy;
-      var vx = pvx + mx + ddx, vy = pvy + my + ddy;
+      var vx = pvx + mx + ddx + rgx, vy = pvy + my + ddy + rgy;
       x += vx * dt; y += vy * dt;
       if (x !== x || y !== y) { x = aX; y = aY; vx = vy = 0; PVX[i] = PVY[i] = MX[i] = MY[i] = 0; }
       X[i] = x; Y[i] = y;
@@ -1155,6 +1749,17 @@
       var ob = b * 0.6;
       var ovx = vx - cvx * ob + tTrace * mx * b, ovy = vy - cvy * ob + tTrace * my * b;   // (dial "trace") a stroke stays written
       if (cmbF > 0 && tComb > 0) { var cw = 260 * tComb * cmbF; ovx += pdx * cw; ovy += pdy * cw; }   // (dial) combed along the stroke
+      var wvK = 0;
+      if (wvN > 0) {
+        // (dial "waves") a turning wave: a straight band in which the rods swing into line (and tip a little) together
+        for (var wq = 0; wq < wvN; wq++) {
+          var su = ((x - aX) * WVX[wq] + (y - aY) * WVY[wq] - WVS[wq]) * wvIw;
+          if (su > -1 && su < 1) {
+            su = 1 - su * su; su *= su * WVA[wq] * b; wvK += su;
+            var wal = 190 * su * wvLine; ovx += WVX[wq] * wal; ovy += WVY[wq] * wal;
+          }
+        }
+      }
       var osp2 = ovx * ovx + ovy * ovy, osp = Math.sqrt(osp2);
       var ph = PHI[i] + dt * TWF[i] * (0.2 + osp * 0.012);
       if (ph >= TWO_PI) ph -= TWO_PI;
@@ -1169,6 +1774,7 @@
         if (tStand > 0) ovz += sg * 320 * tStand * cmbF;                 // (dial) stands on end as the pointer passes
         kq += dt * (14 * tComb + 12 * tStand + 14 * tSnap) * cmbF;
       }
+      if (wvK > 0) { ovz += sg * 140 * wvK * wvTip; kq += dt * 8 * wvK; }
       if (ripOn) {
         // a fright passes through the grains as a wave of tilt
         var r1 = x - rpx, r2 = y - rpy;
@@ -1202,7 +1808,16 @@
       var c2 = ax * ax + ay * ay;
       var mmS = 0;                  // (dial "spark") light that only momentum handed over by the pointer can switch on
       if (tSpark > 0) { mmS = Math.sqrt(mx * mx + my * my) * b * (1 / 160); if (mmS > 1) mmS = 1; mmS *= tSpark; }
-      var alpha = BR[i] * (al > 1 ? 1 : al) * (0.8 + 0.34 * dn) * gain * (0.6 + tFlash * exc + mmS) * (0.42 + c2 * (0.4 + 0.3 * c2 * c2));
+      var lit = tFlash * exc + mmS;
+      if (lit > litCap) lit = litCap;
+      if (lit > 0 && seLit > 0 && hold > 0.01) {
+        // (dial "softEdge") a rod near the rim is not lit up by having been moved. Rods the cursor or the body's
+        // own travel has carried against the wall are all lit and all in one place: that is the bright line
+        // that used to show just inside the outline after a stroke, a dart or a stop
+        var lq = (F * seIF - 0.16) * 0.9;
+        if (lq < 1) { if (lq < 0) lq = 0; lit *= 1 - seLit * hold * (1 - lq * lq * (3 - 2 * lq)); }
+      }
+      var alpha = BR[i] * (al > 1 ? 1 : al) * Math.max(0.12, 0.8 + 0.34 * dn * dpK) * gain * (0.6 + lit) * (0.42 + c2 * (0.4 + 0.3 * c2 * c2));
       var glow = GLOW[i], szk = 1;
       if (glow > 0) {
         // newborns are lit and a little larger while young
@@ -1214,7 +1829,28 @@
       if (len > LEN_CAP) len = LEN_CAP;
       len *= tLen;
       var stx = ax * len, sty = ay * len;
-      var size = SZ[i] * (1 + 0.22 * dn) * (0.7 + 0.3 * c2) * szk * tWid;
+      var size = SZ[i] * (1 + 0.22 * dn * dpK) * (0.7 + 0.3 * c2) * szk * tWid;
+      if (seFade > 0 && hold > 0.01) {
+        // (dial "softEdge") toward the rim the rods grow fainter and finer, so the outline fades out instead of
+        // stopping: "the rim" is wherever the crowd thins, read from the smoothed count the pressure uses
+        var ecx = x * icell - 0.5, ecy = y * icell - 0.5, dq = 0;
+        if (ecx >= 0 && ecy >= 0 && ecx < gxm && ecy < gym) {
+          var ejx = ecx | 0, ejy = ecy | 0, ewx = ecx - ejx, ewy = ecy - ejy, se0 = ejy * gw + ejx, se1 = se0 + gw;
+          dq = (csm[se0] * (1 - ewx) * (1 - ewy) + csm[se0 + 1] * ewx * (1 - ewy) + csm[se1] * (1 - ewx) * ewy + csm[se1 + 1] * ewx * ewy) * seIRho;
+        }
+        // smoothed, the crowd reads about half its usual density right at its edge and full density some 25 px in
+        dq = (dq - 0.4) * (1 / 0.55);
+        // ...and where rods are packed against the wall the crowd is thick right up to it: there the body's own
+        // field says how near the rim a rod is
+        var seF = (F * seIF - 0.16) * 1.6;
+        if (seF < dq) dq = seF;
+        if (dq < 1) {
+          if (dq < 0) dq = 0;
+          var fe = dq * dq * (3 - 2 * dq);
+          var fk = 1 - seFade * hold * (1 - fe);
+          alpha *= fk; size *= 0.72 + 0.28 * fk;
+        }
+      }
       var shade = 1;
       if (sxp >= 0 && syp >= 0 && sxp < Wl && syp < Hl) {
         var gi = ((syp * icell) | 0) * gw + ((sxp * icell) | 0);
@@ -1244,6 +1880,7 @@
       }
     }
     instN = o >> 3;
+    if (dt > 0) segL = 0;                        // the stretch has been used: a redraw between frames does not strike again
     boundFrac = n > 0 ? sB / n : 0;
     wakeRms = sB > 1 ? Math.sqrt(sW / sB) : 0;
     /* where the body actually is: the centre of its bound particles */
@@ -1285,6 +1922,8 @@
   }
 
   var DENS_REF = 60;       // local ink at which a grain's alpha has halved (self-shadowing)
+  var rhoIn = 50;          // smoothed count per cell in the thick of the body (measured each frame)
+  var seIn = 0;            // the soft edge comes in once the body has formed (rods streaming in are not "rim")
   var HAZE_D0 = 12;        // density scale of the haze tone curve
   var HAZE_MAX = 0.08;     // alpha the haze saturates toward
   var HT_N = 1024, HAZE_LUT = new Uint8Array(HT_N);
@@ -1345,11 +1984,15 @@
     if (kRc > 1) { kRc = Math.min(kRc, 1.2, 0.02 / dt); if (kRc < 1) kRc = 1; }
     kS *= kRc;
     var cp = CP * kS / RHO_REF, wl = WALL * kS;
+    var rCut = 0.6 * rhoIn, rSum = 0, rCnt = 0;
     for (k = 0; k < len; k++) {
       var v = sm[k] + (c[k] - sm[k]) * 0.5;
       sm[k] = v;
+      if (v > rCut) { rSum += v; rCnt++; }
       S[k] = cp * v - wl * S[k];
     }
+    // how thick the crowd is where it is thick (the soft edge is judged against this, whatever the dials are)
+    if (rCnt > 3) rhoIn += (rSum / rCnt - rhoIn) * 0.1; else rhoIn += (RHO_REF - rhoIn) * 0.02;
     var ig = -1 / (2 * cell), gxa = PGX, gya = PGY;
     for (y = 1; y < hgt - 1; y++) {
       k = y * w;
@@ -1375,28 +2018,71 @@
   }
 
   var jets = new Float32Array(8);
+  // A click makes the body divide. Each newborn splits off a rod that is already there (the rods nearest the
+  // click first: dial "divideSpread"), takes its place, its depth, its size and its direction, and is thrown far
+  // out along it; the parent recoils. Where there is no body yet (or with the dial "divide" at 0) newborns
+  // spray from the click itself, as they used to
   function burst(x, y) {
-    var k, i, j;
+    var k, i, j, p, c, tries;
     var nj = 5 + ((rnd() * 3) | 0);
     for (j = 0; j < nj; j++) jets[j] = rnd() * TWO_PI;
     var born = Math.round(birthN * T.burst);
+    var nDiv = 0, dmin2 = 1e12, live = 0;
+    if (T.divide > 0) {
+      for (i = 0; i < n; i++) {
+        if (ALT[i] <= 0 || LOOSE[i] > 0 || AL[i] < 0.5) continue;
+        live++;
+        var qx = X[i] - x, qy = Y[i] - y, q2 = qx * qx + qy * qy;
+        if (q2 < dmin2) dmin2 = q2;
+      }
+      if (live > 40) nDiv = Math.round(born * T.divide);
+    }
+    var dmin = Math.sqrt(dmin2), sig = bodyR * (0.3 + 2.6 * T.divideSpread * T.divideSpread), is2 = 1 / (2 * sig * sig);
     for (k = 0; k < born; k++) {
+      p = -1;
+      if (k < nDiv) {
+        // a parent: any settled rod, the likelier the nearer it is to the nearest point of the body
+        for (tries = 0; tries < 80; tries++) {
+          c = (rnd() * n) | 0;
+          if (ALT[c] <= 0 || LOOSE[c] > 0 || AL[c] < 0.5) continue;
+          var ex = X[c] - x, ey = Y[c] - y, dd = Math.sqrt(ex * ex + ey * ey) - dmin;
+          if (rnd() < Math.exp(-dd * dd * is2)) { p = c; break; }
+        }
+      }
       if (n < capN) i = n++;
       else {
         // at the cap the body gives particles back: the burst stays, the count holds
         i = (rnd() * n) | 0;
         if (LOOSE[i] > 0 || AL[i] < 0.9) i = (rnd() * n) | 0;
-        if (ALT[i] <= 0) continue;                 // never revive a rod that is on its way out
+        if (ALT[i] <= 0 || i === p) continue;      // never revive a rod that is on its way out
       }
-      seed(i, x, y);
-      var ang = rnd() < 0.7 ? jets[(rnd() * nj) | 0] + gauss() * 0.2 : rnd() * TWO_PI;
       var u = rnd();
       var v = (rnd() < 0.14 ? 900 + 800 * u : 200 + 760 * Math.pow(u, 1.5)) * T.burstSpeed;
-      var r0 = 2 + rnd() * 10;
-      var ca = Math.cos(ang), sa = Math.sin(ang);
-      X[i] = x + ca * r0; Y[i] = y + sa * r0;
+      var r0 = 2 + rnd() * 10, ca, sa;
+      if (p >= 0) {
+        var px = X[p], py = Y[p], pax = AX[p], pay = AY[p], paz = AZ[p];
+        var plen = LEN[p], psz = SZ[p], pbr = BR[p], pz = DZ[p];
+        seed(i, px, py);
+        // thrown along the parent's own axis, the way that leads out of the body; an end-on rod goes straight out
+        var ox = px - repX, oy = py - repY, ol = Math.sqrt(ox * ox + oy * oy) + 1e-3;
+        var al2 = pax * pax + pay * pay, sgn = 1;
+        if (al2 > 0.12) { sgn = pax * ox + pay * oy < 0 ? -1 : 1; ca = pax * sgn; sa = pay * sgn; }
+        else { ca = ox / ol; sa = oy / ol; }
+        var jt = gauss() * 0.3, cj = Math.cos(jt), sj = Math.sin(jt), cl = Math.sqrt(ca * ca + sa * sa) + 1e-6;
+        var cb = (ca * cj - sa * sj) / cl; sa = (sa * cj + ca * sj) / cl; ca = cb;
+        LEN[i] = plen; SZ[i] = psz; BR[i] = pbr; DZ[i] = pz;
+        AX[i] = pax * sgn; AY[i] = pay * sgn; AZ[i] = paz * sgn;
+        X[i] = px + ca * r0 * 0.5; Y[i] = py + sa * r0 * 0.5;
+        // the parent recoils (this is also what lights it for a moment and turns it)
+        MX[p] -= ca * v * 0.1; MY[p] -= sa * v * 0.1;
+      } else {
+        seed(i, x, y);
+        var ang = rnd() < 0.7 ? jets[(rnd() * nj) | 0] + gauss() * 0.2 : rnd() * TWO_PI;
+        ca = Math.cos(ang); sa = Math.sin(ang);
+        X[i] = x + ca * r0; Y[i] = y + sa * r0;
+        AX[i] = ca; AY[i] = sa; AZ[i] = 0;
+      }
       MX[i] = ca * v; MY[i] = sa * v;
-      AX[i] = ca; AY[i] = sa; AZ[i] = 0;
       AL[i] = 1; LOOSE[i] = 2.5 + 0.8 * rnd(); GLOW[i] = 1.3 + 0.7 * rnd();
     }
   }
@@ -1676,7 +2362,7 @@
     if (ctx2d) return;
     initGL();
     if (REDUCED) draw();
-    else if (!document.hidden) { frameEma = 16.7; slowT = 0; hopeT = 0; start(); }
+    else if (!document.hidden) { frameEma = 16.7; slowT = 0; hopeT = 0; hab = 0; hbCalm = -1; hbS = 1; hbE = 1; hbV = 0; hbV0 = 0; hbBreak = 0; start(); }
   }, false);
 
   /* ------------------------------------------------------------------ */
@@ -1697,6 +2383,9 @@
     pointerAt(e.clientX, e.clientY, e.target);
   }, passive);
   document.addEventListener('mouseleave', pointerGone, passive);
+  // after a menu or a drag the pointer is next seen somewhere else without having crossed the space between
+  document.addEventListener('contextmenu', pointerGone, passive);
+  document.addEventListener('dragstart', pointerGone, passive);
   document.documentElement.addEventListener('pointerleave', function (e) {
     if (e.pointerType !== 'touch') pointerGone();
   }, passive);
@@ -1747,6 +2436,7 @@
         ripT = 0; ripX = x; ripY = y;
       }
       attn = Math.max(attn, 1 - jolt); lookX = x; lookY = y;
+      bore = 0;                                  // a click is something happening: it is not bored
     }
   });
 
@@ -1807,7 +2497,7 @@
 
   var stillLeft = 0, stillRaf = 0;
   function staticRender() {
-    life = LIFE_ALIVE; bindK = 1; formed = true;
+    life = LIFE_ALIVE; bindK = 1; formed = true; seIn = 1;
     // let it settle and stream for a moment, unseen, so the one frame shown is a living one: worked out a few
     // steps at a time between frames, because all forty-eight in one go hold a slow machine up for a second or more
     stillLeft = 48;
@@ -1832,7 +2522,9 @@
   function staticBuild() {
     n = 0;
     pickHome();
-    fear = wary = cur = trust = attn = 0; threatHold = 0; dentA = 0; ripA = 0; touchT = 0;
+    fear = wary = cur = trust = attn = 0; threatHold = 0; dentA = 0; ripA = 0; touchT = 0; startle = 0;
+    dartQx = dartQy = backX = backY = dartDX = dartDY = 0; dartK = 0;
+        dartVx = dartVy = backVx = backVy = backPx = backPy = 0; dartGiven = 0; dartInX = dartInY = 0; urg = 0; avX = avY = 0; stS = 0; fearS = 0; hab = 0; hbPeak = 0; hbT = 9; hbCalm = -1; hbS = 1; hbV = 0; hbV0 = 0; hbBreak = 0; hbE = 1; stHot = 0; tkHot = 0; ptrHold = 0; apT = 9; apGoK = 1; apNear = true;
     travelling = false; restT = 30;
     initPods();
     life = LIFE_ALIVE; bindK = 1;
@@ -1889,7 +2581,10 @@
       if (!enabled) {
         if (lifeT > 1.2) stop();                  // off and empty: nothing to animate
       } else if (lifeT >= 4.4) {
-        pickHome(); fear = wary = cur = trust = attn = 0; threatHold = 0; dentA = 0; ripA = 0; touchT = 0;
+        pickHome(); fear = wary = cur = trust = attn = 0; threatHold = 0; dentA = 0; ripA = 0; touchT = 0; startle = 0;
+        dartQx = dartQy = backX = backY = dartDX = dartDY = 0; dartK = 0;
+        dartVx = dartVy = backVx = backVy = backPx = backPy = 0; dartGiven = 0; dartInX = dartInY = 0; urg = 0; avX = avY = 0; stS = 0; fearS = 0; hab = 0; hbPeak = 0; hbT = 9; hbCalm = -1; hbS = 1; hbV = 0; hbV0 = 0; hbBreak = 0; hbE = 1; stHot = 0; tkHot = 0; ptrHold = 0; apT = 9; apGoK = 1; apNear = true;
+        nov = 0; novTo = 0; bore = 0; sniffT = 0; dwellT = 0; ptrGoneT = 9; spF = 0; sdF = 0; frightNew = 0; goK = 1;
         initPods(); initGather();
         spawnScattered(baseN); life = LIFE_GATHER; lifeT = 0; bindK = 0;
       }
@@ -1898,6 +2593,8 @@
     if (popDirty && (frameNo & 15) === 0) reconcile();
 
     brain(dt, raw);
+    restStep(dt, raw);
+    wavesStep(dt);
     podsStep(dt);
     stepParticles(dt, 0.4);
     var t1 = performance.now();
@@ -2063,10 +2760,32 @@
     state: function () {
       return {
         x: repX, y: repY, r: r80, n: n, formed: formed, enabled: enabled, wake: wakeRms,
-        mood: { fear: fear, curiosity: cur, wary: wary, trust: trust, attention: attn > 1 ? 1 : attn }
+        mood: { fear: fear, curiosity: cur, wary: wary, trust: trust, attention: attn > 1 ? 1 : attn, novelty: nov, bored: bore, startle: startle,
+          habit: 1 - hbE, pace: apPace },
+        v: Math.sqrt(bvx * bvx + bvy * bvy), dart: Math.sqrt(dartQx * dartQx + dartQy * dartQy)
       };
     },
     perf: function () { return { simMs: simMs, drawMs: drawMs, n: n, costMs: costMs, quality: quality, still: REDUCED }; },
+    wave: function (dx, dy, k) { launchWave(dx, dy, k === undefined ? 1 : k); return waveN; },     // (lab) start a turning wave by hand
+    // how far the settled rods are from the body's centre, in body radii: median, 90th, 99th percentile, the
+    // share beyond two radii, and how far behind the direction of travel the outermost twentieth lie
+    spread: function () {
+      var d = [], i, m = 0, back = 0, nb = 0;
+      var sp = Math.sqrt(bvx * bvx + bvy * bvy), hx = sp > 20 ? bvx / sp : 0, hy = sp > 20 ? bvy / sp : 0;
+      for (i = 0; i < n; i++) {
+        if (ALT[i] <= 0 || AL[i] < 0.3 || LOOSE[i] > 0) continue;
+        var dx = X[i] - repX, dy = Y[i] - repY;
+        d.push(Math.sqrt(dx * dx + dy * dy) / bodyR);
+        if (dx * dx + dy * dy > 4 * bodyR * bodyR) { m++; back -= (dx * hx + dy * hy) / bodyR; nb++; }
+      }
+      d.sort(function (a, b) { return a - b; });
+      var q = function (f) { return d.length ? d[Math.min(d.length - 1, (d.length * f) | 0)] : 0; };
+      var gi0 = ((repY * ICELL) | 0) * GW + ((repX * ICELL) | 0);
+      var zs = 0, zt = 0, zh = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      for (i = 0; i < n; i++) { if (ALT[i] <= 0 || LOOSE[i] > 0) continue; zt++; var az0 = DZ[i] < 0 ? -DZ[i] : DZ[i]; if (az0 > 0.97) zs++; zh[Math.min(9, (az0 * 10) | 0)]++; }
+      for (i = 0; i < 10; i++) zh[i] = Math.round(1000 * zh[i] / (zt || 1)) / 10;
+      return { n: d.length, p50: q(0.5), p90: q(0.9), p99: q(0.99), max: q(1), beyond2: d.length ? m / d.length : 0, behind: nb ? back / nb : 0, speed: sp, ink: gSm ? gSm[gi0] : 0, zPinned: zt ? zs / zt : 0, zHist: zh };
+    },
     // the dials: [{ key, label, group, min, max, def }]
     params: function () {
       var out = [];
