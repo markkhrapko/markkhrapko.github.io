@@ -40,24 +40,22 @@
       for (i = 0; i < page.files.length; i++) where[page.files[i].name] = page.files[i];
       document.title = page.title;
       box.innerHTML = page.html;
-      // (the words that carry a picture keep its name in data-src; as a link they lead nowhere until the picture has
-      // been opened, and to the picture itself from then on)
+      // (the words that carry a picture keep its name in data-src, and are NOT a link until the picture has been
+      // opened; from then on they lead to the picture itself. Before that there is no address they could safely
+      // have. One made from "#" is this page's address without its key: pressed, it took the key out of the address;
+      // dragged to the tab bar, or opened or copied from the menu of a long press or a right click, it gave a page
+      // that only says how it opens. One that carried the key would put the key into every copy a reader makes of
+      // the text. So until then they have no address at all, and there is nothing for a browser to follow, drag,
+      // preview or copy. To a reader they are what they will be, a link (its role, a stop for the Tab key): post.js
+      // shows the picture when they are pointed at, pressed or entered, as it does afterwards)
       list = box.querySelectorAll('a.pic[href]');
       for (i = 0; i < list.length; i++) {
         a = list[i];
         a.setAttribute('data-src', a.getAttribute('href'));
-        a.setAttribute('href', '#');
+        a.removeAttribute('href');
+        a.setAttribute('role', 'link');
+        a.setAttribute('tabindex', '0');
       }
-      // (and "nowhere" has to hold whoever is listening: followed, the "#" would take the key out of the address and
-      // put the page back at its top, and a reload would then find it locked. post.js stops the press itself once it
-      // runs; this is for the moment before it arrives, for a press with Cmd or the middle button, and for the day
-      // it does not arrive at all)
-      function nowhere(e) {
-        var t = e.target && e.target.closest ? e.target.closest('a.pic') : null;
-        if (t && t.getAttribute('href') === '#') e.preventDefault();
-      }
-      box.addEventListener('click', nowhere);
-      box.addEventListener('auxclick', nowhere);
       // post.js asks here for a picture by its name and is promised an address the browser can show. Each picture
       // is fetched and opened once; one that failed (a dropped connection) is tried again the next time it is asked for.
       function fetchNow(name) {
@@ -65,7 +63,11 @@
         if (!got[name]) {
           got[name] = unseal(key, f.file).then(function (plain) {
             var url = URL.createObjectURL(new Blob([plain], { type: f.type })), links = box.querySelectorAll('a.pic'), j;
-            for (j = 0; j < links.length; j++) if (links[j].getAttribute('data-src') === name) links[j].setAttribute('href', url);
+            for (j = 0; j < links.length; j++) if (links[j].getAttribute('data-src') === name) {
+              links[j].setAttribute('href', url);          // (a link from here on, as in the readable copy)
+              links[j].removeAttribute('role');
+              links[j].removeAttribute('tabindex');
+            }
             return url;
           });
           got[name].catch(function () { delete got[name]; });

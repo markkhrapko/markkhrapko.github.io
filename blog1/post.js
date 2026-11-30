@@ -241,7 +241,12 @@
   document.addEventListener('keydown', function (e) {
     var el = picOf(e.target);
     if (e.key === 'Escape' || e.key === 'Esc') { if (cur) hide(); return; }
-    if (el && live(el) && el.tagName !== 'A' && (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar')) {
+    // (A link answers to Enter by itself, with a click. In the published copy the words that carry a picture have
+    // no address until the picture has been opened, so there Enter is answered here; Space is left alone on them, as
+    // on any link, so that they do the same before and after. What is not a link at all, a thing still to come or
+    // an idea, is a button: Enter or Space)
+    var a = !!el && el.tagName === 'A';
+    if (el && live(el) && !(a && el.hasAttribute('href')) && (e.key === 'Enter' || (!a && (e.key === ' ' || e.key === 'Spacebar')))) {
       e.preventDefault();
       if (held && cur === el) hide(); else show(el, true);
     }
@@ -254,7 +259,8 @@
   });
 
   // a picture is fetched a little before its words come into view, so that it is there when it is asked for
-  var links = document.querySelectorAll('a.pic[href]'), i;
+  // (in the published copy such words are not a link until their picture has been opened: see open.js)
+  var links = document.querySelectorAll('a.pic'), i;
   if ('IntersectionObserver' in window) {
     var io = new IntersectionObserver(function (entries) {
       for (var j = 0; j < entries.length; j++) if (entries[j].isIntersecting) {
