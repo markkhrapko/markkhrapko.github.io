@@ -17,7 +17,10 @@ html {
 }
 
 body {
-  font-family: "Montserrat", -apple-system, "Helvetica Neue", Arial, sans-serif;
+  /* (system-ui: a sign Montserrat does not have, like the nabla in the text, is then drawn by the system's own face
+     at the weight of the words around it. Without it Chrome on a Mac, which does not know -apple-system, fell
+     through to a face with no light weight and the sign looked bold; his document shows it plain) */
+  font-family: "Montserrat", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   font-weight: 300;
   font-size: 1rem;
   line-height: 1.75;

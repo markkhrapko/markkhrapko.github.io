@@ -48,6 +48,16 @@
         a.setAttribute('data-src', a.getAttribute('href'));
         a.setAttribute('href', '#');
       }
+      // (and "nowhere" has to hold whoever is listening: followed, the "#" would take the key out of the address and
+      // put the page back at its top, and a reload would then find it locked. post.js stops the press itself once it
+      // runs; this is for the moment before it arrives, for a press with Cmd or the middle button, and for the day
+      // it does not arrive at all)
+      function nowhere(e) {
+        var t = e.target && e.target.closest ? e.target.closest('a.pic') : null;
+        if (t && t.getAttribute('href') === '#') e.preventDefault();
+      }
+      box.addEventListener('click', nowhere);
+      box.addEventListener('auxclick', nowhere);
       // post.js asks here for a picture by its name and is promised an address the browser can show. Each picture
       // is fetched and opened once; one that failed (a dropped connection) is tried again the next time it is asked for.
       function fetchNow(name) {
