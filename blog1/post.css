@@ -133,6 +133,14 @@ article p a:hover {
   border-bottom-color: rgba(255, 255, 255, 0.7);
 }
 
+/* words he underlined in his document: a thin line close under them, in the ink of the text (the words that carry a
+   picture, below, have a dimmer line set lower) */
+article p u {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
 /* PICTURES are not laid out on the page. The words that carry one are underlined like a link, and the picture comes
    up over them while the pointer rests there; a tap, a click or Enter holds it, the next one (or Escape) lets it
    go (post.js). No captions, as on the home page. */

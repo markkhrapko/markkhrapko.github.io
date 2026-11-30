@@ -7,6 +7,11 @@
   'use strict';
   var box = document.getElementById('post');
   if (!box) return;
+  // (The address is read once, when the page loads. When the full link is put into a tab that already shows this
+  // page locked, or the reader steps back to it, a browser only changes the part after the # and loads nothing, so
+  // the page stayed locked for a reader who had just handed it the key. While the article is not in the page, a
+  // change there loads it again.)
+  window.addEventListener('hashchange', function () { if (!box.querySelector('h1')) window.location.reload(); });
   function shut() {
     box.textContent = '';
     var p = document.createElement('p');
