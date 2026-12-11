@@ -125,6 +125,7 @@ main p:first-child {
   margin-top: 0 !important;
   margin-bottom: 0;
   max-width: 28rem; /* Prevent line from being too long */
+  text-wrap: balance; /* rows of like length: no last word alone on a row */
 }
 
 /* Contact line under the carousel */
