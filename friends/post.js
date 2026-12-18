@@ -1,6 +1,8 @@
 /* A post's pictures are not laid out on the page. The words that carry one are underlined, and the picture comes up
    over them: while the pointer rests there (a mouse), or when they are tapped, clicked or entered, which holds it
    until the next tap or click, or Escape. Without this script those words are plain links to the picture files.
+   (Words may be a link out of the page as well: they keep their picture, and a click, the second tap or Enter
+   follows the link.)
    Words that are highlighted answer the same way with a few lines of text that are kept behind them. A link to
    another part of the page takes the reader there without touching the address.
    Each title inside the text opens and closes what stands under it, and the page starts with all of them closed.
@@ -104,6 +106,9 @@
   // (a picture idea is nothing to a reader until the draft's switch is on)
   function live(el) { return !!el && (!el.classList.contains('idea') || root.classList.contains('ideas-on')); }
   function srcOf(el) { return el.getAttribute('data-src') || (el.tagName === 'A' ? el.getAttribute('href') : null); }
+  // (words that carry a picture and are a link out of the page as well: the address is the link's, the picture is
+  // named beside it)
+  function outOf(el) { return !!el && el.tagName === 'A' && el.hasAttribute('data-src') && /^https?:/.test(el.getAttribute('href') || ''); }
 
   // the pictures some words carry: usually one, sometimes two that come up together, one under the other
   // (each: address, width, height)
@@ -217,15 +222,16 @@
     var above = first.top - gap - edge, below = vh - last.bottom - gap - edge;
     // (the empty margins beside the column, and the side the words are nearer)
     var colEl = el.closest('article'), col = colEl ? colEl.getBoundingClientRect() : null, side = 28;
-    // (a number that hangs in the left margin of a wide window: what stands in that margin, a picture or a note,
-    // ends 8 px before it, where its edge used to cut through the number. sideL: how far from the column that is)
-    var hang = col ? colEl.querySelector('h2.story .num') : null, hl = hang ? hang.getBoundingClientRect() : null;
-    var sideL = hl && hl.width && hl.left < col.left ? Math.max(side, Math.round(col.left - hl.left) + 8) : side;
+    // (sideL: how far from the column what stands in the left margin ends; the same as on the right)
+    var sideL = side;
     var roomL = col ? col.left - edge - sideL : 0, roomR = col ? vw - col.right - edge - side : 0;
     var right = !!col && r.left + r.width / 2 >= col.left + col.width / 2, room;
     card.classList.remove('row');
     card.classList.remove('aside');
     card.style.maxWidth = '';
+    // (mid: held, it comes to the middle of the window. Not for words that are a link out as well: their picture
+    // stays beside them, so that the words are still in sight for the press that follows the link)
+    var mid = held && !outOf(el);
     if (n) {
       // tall: how tall the pictures are together for each px of width; own: the narrowest one's own width (none is
       // ever drawn larger than it is); rest: what the box holds besides (the gap between two, a line under an idea)
@@ -243,11 +249,10 @@
         // text, covering none of it, and one that is held comes to the middle of the window, where it can be large)
         var need = Math.min(W, 220), fair = Math.min(W, 300);
         if ((right ? roomR : roomL) < need && (right ? roomL : roomR) >= need) right = !right;
-        // (the two margins are not equally wide where the numbers hang in the left one: where only the other
-        // one has the room in which a held picture may stay, the picture goes there)
+        // (where only the other margin has the room in which a held picture may stay, the picture goes there)
         if ((right ? roomR : roomL) < fair && (right ? roomL : roomR) >= fair) right = !right;
         room = right ? roomR : roomL;
-        if (room >= need && !(held && room < fair)) {
+        if (room >= need && !(mid && room < fair)) {
           size(Math.min(W, room));
           cw = card.offsetWidth; ch = card.offsetHeight;
           x = right ? col.right + side : col.left - sideL - cw;
@@ -274,7 +279,7 @@
           }
         } else size(Ws);
       };
-      if (held) {
+      if (mid) {
         fit(Math.min(560, vw - 2 * edge), Math.min(980, vw - 2 * edge), Math.round(vh * (n > 1 ? 0.92 : 0.8)));
         cw = card.offsetWidth; ch = card.offsetHeight;
         x = Math.max(edge, (vw - cw) / 2);
@@ -282,7 +287,9 @@
         put();
         return;
       }
-      fit(Math.min(440, vw - 2 * edge), Math.min(760, vw - 2 * edge), Math.min(Math.max(above, below, 150 + rest), Math.round(vh * 0.7)));
+      // (held beside its words, as the picture of words that are a link out is: it must not lie on them, so in a short
+      // window it is made smaller, down to 96 px, where any other picture keeps 150 px and may cover its words)
+      fit(Math.min(440, vw - 2 * edge), Math.min(760, vw - 2 * edge), Math.min(Math.max(above, below, (held && outOf(el) ? 96 : 150) + rest), Math.round(vh * 0.7)));
     } else if (col) {
       // A few words, in a window with a margin: they stand in it as a note stands in the margin of a book, their
       // first line level with the line of the words they belong to, and cover nothing.
@@ -427,7 +434,8 @@
     clearTimeout(hideT);
     hideT = setTimeout(hide, 90);
   });
-  // the keyboard: it comes up when the words take the focus, Enter (or Space on the ones that are not links) holds it
+  // the keyboard: it comes up when the words take the focus, Enter (or Space on the ones that are not links) holds it;
+  // on words that are a link out of the page as well, Enter follows the link
   document.addEventListener('focusin', function (e) {
     var el = picOf(e.target), kb = true;
     if (!el || !live(el) || (held && cur === el)) return;
@@ -483,6 +491,13 @@
     }
     if (el && live(el)) {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;   // (a link opened in a new tab is still a link)
+      // (Words that are a link out of the page as well. Where there is a pointer to hold over them, the picture
+      // has come up for the pointer already and the press follows the link. Where there is none, as on a phone,
+      // the first press brings the picture up beside the words and the second press on them follows the link;
+      // a press anywhere else puts the picture away, as always. The link is the browser's own: nothing is done here)
+      // (A press from the keyboard, which counts no clicks, follows the link everywhere: the picture came up when
+      // the words took the focus.)
+      if (outOf(el) && (canHover() || e.detail === 0 || (held && cur === el))) { if (!canHover()) hide(); return; }
       e.preventDefault();
       if (held && cur === el) hide(); else show(el, true, { x: e.clientX, y: e.clientY });
     } else if (cur) hide();
