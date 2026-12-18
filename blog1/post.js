@@ -3,9 +3,50 @@
    until the next tap or click, or Escape. Without this script those words are plain links to the picture files.
    Words that are highlighted answer the same way with a few lines of text that are kept behind them. A link to
    another part of the page takes the reader there without touching the address.
+   Each title inside the text opens and closes what stands under it, and the page starts with all of them closed.
    The draft's "picture ideas?" switch lives here too. Nothing is kept between visits. */
 (function () {
   'use strict';
+  // Titles that open and close. Each h2 of the article becomes a button, and everything from it down to the next h2
+  // is its part: shown when the button is pressed, put away when it is pressed again. All parts start put away.
+  // Lines before the first h2 are always shown. (The stylesheet does the hiding, by the class "folded", and only on
+  // a screen: on paper everything prints. In the published copy the text is in the page before this script arrives,
+  // and the stylesheet holds the parts back until then: see "data-folds" in post.css and in open.js.) Done first, and
+  // on its own: should anything here fail, the article is left fully shown.
+  var art = document.querySelector('article'), folds = [];
+  function setFold(f, open) {
+    f.open = !!open;
+    f.btn.setAttribute('aria-expanded', f.open ? 'true' : 'false');
+    if (f.open) f.head.classList.remove('shut'); else f.head.classList.add('shut');
+    for (var j = 0; j < f.part.length; j++) { if (f.open) f.part[j].classList.remove('folded'); else f.part[j].classList.add('folded'); }
+  }
+  // (the part an element of the article lies in, or is the heading of)
+  function foldOf(el) {
+    for (var j = 0, k; el && j < folds.length; j++) {
+      if (folds[j].head === el || folds[j].head.contains(el)) return folds[j];
+      for (k = 0; k < folds[j].part.length; k++) if (folds[j].part[k] === el || folds[j].part[k].contains(el)) return folds[j];
+    }
+    return null;
+  }
+  try {
+    for (var kids = art ? art.children : [], f0 = null, k0 = 0, n0; k0 < kids.length; k0++) {
+      n0 = kids[k0];
+      if (n0.tagName === 'H2') {
+        f0 = { head: n0, part: [], open: false, btn: document.createElement('button') };
+        f0.btn.type = 'button';
+        f0.btn.className = 'fold';
+        while (n0.firstChild) f0.btn.appendChild(n0.firstChild);
+        n0.appendChild(f0.btn);
+        folds.push(f0);
+      } else if (f0 && !n0.hidden && !n0.classList.contains('draft-controls')) f0.part.push(n0);
+    }
+    for (k0 = 0; k0 < folds.length; k0++) setFold(folds[k0], false);
+    if (art) { if (folds.length) art.setAttribute('data-folds', 'on'); else art.removeAttribute('data-folds'); }
+  } catch (errF) {
+    folds = [];
+    if (art) art.removeAttribute('data-folds');
+  }
+
   var root = document.documentElement, card = document.createElement('div');
   var cur = null, held = false, hideT = 0, parkT = 0, lastW = root.clientWidth;
   card.id = 'peek';
@@ -222,6 +263,9 @@
     var calm = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!to) return;
     if (cur) hide();
+    // (where it leads may be put away: its part is opened first, so the reader lands on what the link promised)
+    var tf = foldOf(to);
+    if (tf && !tf.open) setFold(tf, true);
     // (a step in the history with the SAME address: Back then brings the reader back to where the link was, as it
     // does after any link to a place on a page, and the address, key and all in the published copy, is untouched.
     // Where the reader stood is written into the step that is left: see 'popstate' below)
@@ -284,6 +328,13 @@
   });
   document.addEventListener('click', function (e) {
     var el = picOf(e.target), to = jumpOf(e.target);
+    var fb = e.target && e.target.nodeType === 1 && e.target.closest ? e.target.closest('button.fold') : null, ff = fb ? foldOf(fb) : null;
+    if (ff) {
+      // (a box that was up may belong to words that are now put away)
+      if (cur) hide();
+      setFold(ff, !ff.open);
+      return;
+    }
     if (to) {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
       e.preventDefault();

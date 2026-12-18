@@ -44,6 +44,11 @@
       var page = JSON.parse(new TextDecoder().decode(new Uint8Array(plain))), where = {}, got = {}, i, a, list;
       for (i = 0; i < page.files.length; i++) where[page.files[i].name] = page.files[i];
       document.title = page.title;
+      // (post.js makes each title inside the text open and close its part, all of them closed at first. It arrives
+      // a moment after the text does, so the stylesheet is told here to hold those parts back meanwhile ("wait");
+      // post.js takes over when it runs. Should it fail to arrive, the mark is taken off again further down and
+      // the text stands fully shown)
+      box.setAttribute('data-folds', 'wait');
       box.innerHTML = page.html;
       // (the words that carry a picture keep its name in data-src, and are NOT a link until the picture has been
       // opened; from then on they lead to the picture itself. Before that there is no address they could safely
@@ -109,6 +114,9 @@
       };
       var s = document.createElement('script');
       s.src = box.getAttribute('data-js');
+      s.onerror = function () { box.removeAttribute('data-folds'); };
+      // (it arrived, ran, and still did not take over: nothing may stay held back)
+      s.onload = function () { if (box.getAttribute('data-folds') === 'wait') box.removeAttribute('data-folds'); };
       document.body.appendChild(s);
     });
   }).catch(function () {

@@ -150,6 +150,72 @@ article hr + h2.story,
 article hr + h2.part {
   margin-top: 0;
 }
+/* Those titles open and close. post.js turns each into a button and marks what belongs to it; put away is how
+   every part starts. Only on a screen: on paper everything prints. "wait" is the published copy in the moment
+   between its text going in and post.js arriving (open.js sets it): the parts are held back from the start, so
+   that a reader never sees the full length appear and then shrink. Without post.js nothing is hidden at all. */
+@media screen {
+  article[data-folds="wait"] > h2 ~ :not(h2),
+  article[data-folds="on"] > .folded {
+    display: none;
+  }
+}
+article h2 .fold {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0 2.25rem 0 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* (the row that answers a press reaches a little above and below the words; it takes no room of its own, so a
+   title stands where it stood before it became a button) */
+article h2 .fold::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -0.7rem;
+  bottom: -0.7rem;
+}
+/* the small arrow at the end of the row, level with the last line: down while put away, up while shown */
+article h2 .fold::after {
+  content: "";
+  position: absolute;
+  right: 0.35rem;
+  bottom: calc(0.65em - 0.14rem);
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 1.5px solid var(--ink-soft);
+  border-bottom: 1.5px solid var(--ink-soft);
+  transform: rotate(45deg);
+}
+article h2 .fold[aria-expanded="true"]::after {
+  bottom: calc(0.65em - 0.4rem);
+  transform: rotate(-135deg);
+}
+article h2 .fold:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.45);
+  outline-offset: 2px;
+}
+article h2 .fold:focus-visible::after {
+  border-color: var(--ink-strong);
+}
+@media (hover: hover) {
+  article h2 .fold:hover::after {
+    border-color: var(--ink-strong);
+  }
+}
 /* a link to another part of this page, on a line of its own */
 article p.jump {
   margin: 2rem 0 0;
@@ -451,6 +517,7 @@ article p u {
 
 @media (prefers-contrast: more) {
   .contact-line a, #ideas-toggle, article h2 .num { color: #a8a8a8; }
+  article h2 .fold::after { border-color: #a8a8a8; }
   .pic, article p a { border-bottom-color: rgba(255, 255, 255, 0.75); }
   .pic.star { background-color: rgba(226, 196, 120, 0.34); outline: 1px solid rgba(226, 196, 120, 0.6); }
   article hr { border-top-color: rgba(255, 255, 255, 0.5); }
@@ -480,4 +547,6 @@ article p u {
     outline: 0;
   }
   article hr { border-top-color: #bbb; }
+  article h2 .fold { padding: 0; cursor: auto; }
+  article h2 .fold::before, article h2 .fold::after { display: none; }
 }
