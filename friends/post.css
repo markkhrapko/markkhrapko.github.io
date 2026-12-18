@@ -1,6 +1,7 @@
-/* A post, in the home page's own palette and type (styles.css): warm near-black, Montserrat, a 33rem column.
-   Text here can be selected. Its pictures come up over the words that carry them (post.js) instead of being laid
-   out in the column, and so does the text behind highlighted words. */
+/* A post, in the home page's own palette and type (styles.css): warm near-black, Montserrat. Its column is the
+   home page's 33rem on a phone and in a narrow window, and wider, with larger type, in a wide one (see .container).
+   Text here can be selected. Its pictures come up beside or over the words that carry them (post.js) instead of
+   being laid out in the column, and so does the text behind highlighted words. */
 :root {
   --bg: #141311;
   --ink: #d8d4cb;        /* body text: warm off-white, 12.6:1 on the page */
@@ -14,6 +15,21 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* (where scroll bars take room, the room is kept from the start: the page is short while every title is
+     closed, and the column would step sideways when the first one is opened and a scroll bar comes) */
+  scrollbar-gutter: stable;
+}
+/* text that is selected: the page's own warm tone instead of the system's blue */
+::selection {
+  background: rgba(226, 196, 120, 0.28);
+  color: #fff;
+}
+/* Nothing fades while the page is coming in. A browser may take its first look at the page before these styles
+   have arrived (Safari's engine does, seen for a page loaded out of sight, as in a background tab): each link
+   would then fade in from the browser's own blue, and highlighted words from black. post.js marks the page
+   "ready" once it has been drawn. Without scripts nothing fades at all, and nothing is lost by that. */
+html:not(.ready) * {
+  transition: none !important;
 }
 
 body {
@@ -34,6 +50,20 @@ body {
   max-width: 33rem;
   margin: 0 auto;
   padding: 0 1rem;
+}
+/* A wide window gets a wider column and larger type: at 33rem the text stood as a tall, narrow strip in its
+   middle, and at 16px in a wider column its lines ran to some 85 letters. Set at 18px in 46rem a full line holds
+   about 77, and with the lines and the paragraphs a little closer the whole post is no longer than it was at
+   16px. (46rem leaves a 1280px window just the margin a picture needs beside the text: see place() in post.js.)
+   A phone, and any window up to 900px, keeps the column above and its own rules further down. */
+@media (min-width: 901px) {
+  body {
+    font-size: 1.125rem;
+    line-height: 1.62;
+  }
+  .container {
+    max-width: 46rem;
+  }
 }
 
 a {
@@ -75,6 +105,11 @@ nav a:focus-visible,
   outline: 1px solid rgba(255, 255, 255, 0.45);
   outline-offset: 4px;
 }
+article p a:focus-visible,
+.contact-line a:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.45);
+  outline-offset: 3px;
+}
 
 /* TITLE */
 article h1 {
@@ -84,6 +119,15 @@ article h1 {
   font-weight: 400;
   letter-spacing: 0.005em;
   color: var(--ink-strong);
+  /* (where it runs to two rows they are of a like length, instead of one word left alone on the second) */
+  text-wrap: balance;
+}
+/* (in a wide window it keeps the proportion to the text that it had: a little under twice its size) */
+@media (min-width: 901px) {
+  article h1 {
+    font-size: 2rem;
+    line-height: 1.2;
+  }
 }
 .date {
   margin: 0 0 3.5rem;
@@ -107,17 +151,103 @@ article h1 {
 article p {
   margin: 0 0 1.2em;
   overflow-wrap: break-word;
+  /* (a paragraph is not left to end on one short word alone, where the browser knows how) */
+  text-wrap: pretty;
+}
+@media (min-width: 901px) {
+  article p {
+    margin-bottom: 0.85em;
+  }
+}
+/* (Safari on an iPhone, or on an iPad held upright: its way of tidying sets the whole paragraph anew, and in a
+   column this narrow that left the right edge about twice as uneven. There the rows stay plain, as they were.
+   The first line is true on an iPhone or iPad only) */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 900px) {
+    article p {
+      text-wrap: wrap;
+    }
+  }
 }
 /* The titles inside the text: all set alike, each on its one line. A link to a title from elsewhere on the page
    stops a little short of the window's top edge. */
 article h2 {
-  margin: 4rem 0 1.6rem;
+  position: relative;
+  /* (a row of one width, however wide the column: the sign at its end then stands in one column for all the
+     titles, near enough to the words to belong to them. A title that is open stands nearer to its own first
+     line than to the title before it) */
+  box-sizing: border-box;
+  max-width: 27.4em;
+  /* (an open title stands a little more than one row above its first line: plainly nearer than two paragraphs
+     stand to each other) */
+  margin: 4rem 0 0.45rem;
   font-size: 1.0625rem;
-  line-height: 1.3;
-  font-weight: 500;
-  letter-spacing: 0.015em;
-  color: var(--ink-strong);
-  scroll-margin-top: 2.5rem;
+  line-height: 1.4;
+  /* (the ink of the running text, one step up in weight: what tells a title is its place, the label or number
+     before it and the small sign after it. Brighter and heavier, seven of them in a row were louder than the
+     post's own name) */
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  /* (a title that a link leads to stands this far under the window's edge: near enough to the edge that the
+     title before it is out of sight, where 2.5rem left that one cut through) */
+  scroll-margin-top: 1.25rem;
+  text-wrap: balance;
+  /* (a word longer than its row is broken, where it would run under the sign and out of the window) */
+  overflow-wrap: break-word;
+}
+/* (in a wide window a title is the size of the text around it) */
+@media (min-width: 901px) {
+  article h2 {
+    font-size: 1.125rem;
+  }
+}
+/* a label that opens a title, as the builder marks it (the "PART 2" of the draft, or the number the builder
+   gives a story): the title's own size and weight, quieter in ink, so that it reads as a label and then a name
+   instead of one run of words */
+article h2 .num {
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+/* The number of a story stands in a slot of its own before the title, so that a title of two lines starts both of
+   them under its first word. In a wide window the slot is the margin: every title then begins at the edge of the
+   column. (Taken out of the line, the number leaves the blank after it at the start of the line, where a browser
+   drops it.) */
+article h2.story {
+  padding-left: 1.4em;
+}
+/* (a story title that carries no number starts at the edge of the column, where its own text starts: set in after
+   an empty slot it looked moved by mistake. A browser that does not know :has() keeps it after the slot) */
+article h2.story:not(:has(.num)) {
+  padding-left: 0;
+}
+article h2.story .num {
+  position: absolute;
+  width: 1.4em;
+  margin: 0 0 0 -1.4em;
+  letter-spacing: 0;
+}
+/* (the label he typed before a title stands in the line: a little further from the name than a blank alone) */
+article h2.part .num {
+  margin-right: 0.7em;
+  white-space: nowrap;     /* (the label stays in one piece) */
+}
+/* (the numbers hang in the margin only where there is a margin: for a reader whose browser sets all text larger the
+   column fills a window of this width, and the slot stays as in a narrow window. An em in this condition follows
+   the reader's own text size) */
+@media screen and (min-width: 901px) and (min-width: 53em) {
+  article h2 {
+    max-width: 26em;
+  }
+  article h2.story {
+    padding-left: 0;
+  }
+  article h2.story .num {
+    width: 1.5em;
+    margin-left: -2.6em;
+    text-align: right;
+  }
 }
 article h2:focus {
   outline: none;         /* (it takes the focus only when a link on this page has just led to it) */
@@ -152,22 +282,26 @@ article hr + h2.part {
   article[data-folds="wait"] > h2 ~ h2 {
     margin-top: 1.5rem;
   }
-  /* (the room the small arrow will take at the end of a title, kept before post.js has put it there) */
-  article[data-folds="wait"] > h2::after,
-  article[data-folds="late"] > h2::after {
-    content: "";
-    display: inline-block;
-    width: 0.38em;
-    margin-left: 0.65em;
-    border-right: 1.5px solid transparent;
+  /* (in that list the second part stands half a row further off: room alone says that something new begins) */
+  article[data-folds="on"] > h2.part.after-shut,
+  article[data-folds="wait"] > h2 ~ h2.part {
+    margin-top: 3rem;
+  }
+  /* (the room the sign's column will take at the end of a title's row, kept before post.js has made the title a
+     button: a long title then breaks into its lines where it will once the sign is there) */
+  article[data-folds="wait"] > h2,
+  article[data-folds="late"] > h2 {
+    padding-right: 2.2em;
   }
 }
 article h2 .fold {
   position: relative;
   display: block;
+  box-sizing: border-box;
   width: 100%;
   margin: 0;
-  padding: 0;
+  /* (the room at the row's end is the sign's) */
+  padding: 0 2.2em 0 0;
   border: 0;
   border-radius: 0;
   background: none;
@@ -179,6 +313,8 @@ article h2 .fold {
   -webkit-appearance: none;
   appearance: none;
   -webkit-tap-highlight-color: transparent;
+  /* (reached with the keyboard at the window's edge, it is brought a little way in) */
+  scroll-margin: 1.5rem 0;
 }
 /* (the row that answers a press reaches a little above and below the words; it takes no room of its own, so a
    title stands where it stood before it became a button) */
@@ -190,38 +326,92 @@ article h2 .fold::before {
   top: -0.7rem;
   bottom: -0.7rem;
 }
-/* the small arrow straight after a title's last word, and kept on that word's line: it points on while the part
-   is put away, down while it is shown */
-article h2 .fold-end {
-  white-space: nowrap;
+/* (a story's button reaches over the slot of its number, so that the number lies inside it: the whole row answers
+   a press, and the line drawn round a title reached with the keyboard goes round the number too) */
+article h2.story .fold {
+  width: calc(100% + 1.4em);
+  margin-left: -1.4em;
+  padding-left: 1.4em;
 }
+@media screen and (min-width: 901px) and (min-width: 53em) {
+  article h2.story .fold {
+    width: calc(100% + 2.6em);
+    margin-left: -2.6em;
+    padding-left: 2.6em;
+  }
+}
+/* (a story title without a number has no slot to reach over) */
+article h2.story:not(:has(.num)) .fold {
+  width: 100%;
+  margin-left: 0;
+  padding-left: 0;
+}
+/* the small sign at the end of a title's row: a plus while the part is put away, a minus while it is shown (two
+   hairlines, a whole number of pixels each so that they stay sharp). The signs of all the titles stand under one
+   another; a title of two lines has its sign beside the middle of the two. */
 article h2 .fold-mark {
-  display: inline-block;
-  width: 0.38em;
-  height: 0.38em;
-  margin-left: 0.65em;
-  border-right: 1.5px solid var(--ink-soft);
-  border-bottom: 1.5px solid var(--ink-soft);
-  transform: translateY(-0.12em) rotate(-45deg);
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
+  color: var(--ink-soft);
 }
-/* (it turns smoothly from the first press on its title; before that nothing about it is animated, so that it
-   cannot be caught half-turned while the page is being put together) */
-article h2 .fold.turns .fold-mark {
-  transition: transform 0.2s ease;
+article h2 .fold-mark::before,
+article h2 .fold-mark::after {
+  content: "";
+  position: absolute;
+  background: currentColor;
 }
+article h2 .fold-mark::before {
+  left: 0;
+  right: 0;
+  top: 5px;
+  height: 1px;
+}
+article h2 .fold-mark::after {
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 1px;
+}
+/* (the upright stroke lies down and goes, smoothly from the first press on its title; before that nothing about
+   the sign is animated, so that it cannot be caught half-way while the page is being put together) */
+article h2 .fold.turns .fold-mark::after {
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+article h2 .fold[aria-expanded="true"] .fold-mark::after {
+  transform: rotate(90deg);
+  opacity: 0;
+}
+/* a title whose part is shown stands in the brighter ink, and its sign with it: where a story starts is found
+   again at a glance in the long text, and an open title cannot be taken for a closed one */
+article h2 .fold[aria-expanded="true"],
 article h2 .fold[aria-expanded="true"] .fold-mark {
-  transform: translateY(-0.24em) rotate(45deg);
+  color: var(--ink-strong);
 }
 article h2 .fold:focus-visible {
   outline: 1px solid rgba(255, 255, 255, 0.45);
   outline-offset: 4px;
 }
 article h2 .fold:focus-visible .fold-mark {
-  border-color: var(--ink-strong);
+  color: var(--ink-strong);
 }
+/* under a pointer the title and its sign brighten: the one answer a title gives before it is pressed */
 @media (hover: hover) {
+  article h2 .fold:hover,
   article h2 .fold:hover .fold-mark {
-    border-color: var(--ink-strong);
+    color: var(--ink-strong);
+  }
+}
+/* (where a reader's system forces its own few colours on the page, a box's fill is taken away: the two strokes of
+   the sign are fills, so there they are kept, in the system's colour for text) */
+@media (forced-colors: active) {
+  article h2 .fold-mark::before,
+  article h2 .fold-mark::after {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
 }
 /* a part that a press has just opened comes in softly */
@@ -238,6 +428,11 @@ article p.jump {
   margin: 2rem 0 0;
   font-size: 0.875rem;
   letter-spacing: 0.01em;
+}
+@media (min-width: 901px) {
+  article p.jump {
+    font-size: 0.9375rem;
+  }
 }
 a.jump {
   cursor: pointer;
@@ -284,15 +479,15 @@ article p u {
 }
 /* HIGHLIGHTED WORDS WITH TEXT BEHIND THEM (the thin line under words says "a picture"; the wash says "there is
    more"): the text comes up over them as a picture does. The wash reaches a little past the letters, without
-   moving them. 9:1 for the text on it. */
+   moving them. 9:1 for the text on it. (Where highlighted words run on to a second row the wash is cut plainly
+   at the row's end. Drawn whole on each row, with box-decoration-break, it kept the browser from tidying the
+   last row of that paragraph.) */
 .pic.star {
   border-bottom: 0;
   padding: 0.12em 0.14em;
   margin: 0 -0.14em;
   border-radius: 2px;
   background-color: rgba(226, 196, 120, 0.18);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 .pic.star:hover,
@@ -432,8 +627,37 @@ article p u {
   letter-spacing: 0.06em;
   color: #7d7a74;
 }
+/* In a window with an empty margin those few words stand in it (post.js adds "aside"), their first row level
+   with the row they belong to, the way a note is set beside a book's column: no box, a thin line, nothing covered. */
+#peek.note.aside {
+  padding: 0 0 0 0.9rem;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+#peek.note.star.aside {
+  border-left-color: rgba(226, 196, 120, 0.5);
+}
+/* (the note in the margin has no box to fill: it is set in rows of a like length, and so does not end on a
+   single word. A note in its box keeps plain rows: tidied the way Safari tidies, its rows ended early and left
+   the box a third empty) */
+#peek.note.aside {
+  text-wrap: balance;
+}
+/* on a phone the box may be as wide as a picture is there: the window less a small edge on each side */
+@media (max-width: 480px) {
+  #peek.note.star {
+    max-width: calc(100vw - 24px);
+  }
+}
 
-/* the last line, as under the photos on the home page */
+/* the last line, as under the photos on the home page. (The published copy's text arrives a moment after its
+   frame: until the title is in, the last line would stand alone right under the header) */
+#post:not(:has(h1, .locked)) ~ .contact-line {
+  visibility: hidden;
+}
 .contact-line {
   font-size: 0.75rem;
   font-weight: 400;
@@ -488,8 +712,9 @@ article p u {
   }
 }
 
-/* where there is no empty margin for it, the switch sits under the date instead of over the text */
-@media (max-width: 900px) {
+/* where there is no empty margin for it, the switch sits under the date instead of over the text (the column is
+   46rem from 901px: its corner is clear of the switch only from about 1052px) */
+@media (max-width: 1080px) {
   .draft-controls {
     position: static;
     margin: -2rem 0 2.5rem;
@@ -522,6 +747,43 @@ article p u {
 @media (pointer: coarse) {
   #ideas-toggle { min-height: 44px; }
 }
+/* small things to tap, on any touch screen and in any window up to a tablet's: the area that answers a finger
+   reaches past the letters, as the home page has it. Nothing moves and nothing shows. */
+@media (pointer: coarse), (max-width: 900px) {
+  nav a,
+  .logo a,
+  article p.jump a,
+  .contact-line a {
+    position: relative;
+  }
+  nav a::before,
+  .logo a::before,
+  article p.jump a::before,
+  .contact-line a::before {
+    content: "";
+    position: absolute;
+  }
+  nav a::before,
+  .logo a::before {
+    left: -8px;
+    right: -8px;
+    top: 50%;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+  article p.jump a::before {
+    left: -12px;
+    right: -12px;
+    top: -12px;
+    bottom: -12px;
+  }
+  .contact-line a::before {
+    left: -14px;
+    right: -14px;
+    top: -14px;
+    bottom: -14px;
+  }
+}
 /* While a picture is held on a touch screen, a tap anywhere must count as a click (iOS only sends a click to plain
    text when something above it looks clickable), so that a tap elsewhere puts the picture away */
 @media (hover: none) {
@@ -534,14 +796,20 @@ article p u {
 
 @media (prefers-contrast: more) {
   .contact-line a, #ideas-toggle { color: #a8a8a8; }
-  article h2 .fold-mark { border-color: #a8a8a8; }
+  article h2 .fold-mark { color: #c4c4c4; }
+  article h2 .num { color: #a8a8a8; }
   .pic, article p a { border-bottom-color: rgba(255, 255, 255, 0.75); }
   .pic.star { background-color: rgba(226, 196, 120, 0.34); outline: 1px solid rgba(226, 196, 120, 0.6); }
   article hr { border-top-color: rgba(255, 255, 255, 0.5); }
+  #peek.note.aside { border-left-color: rgba(255, 255, 255, 0.6); }
+  #peek.note.star.aside { border-left-color: rgba(226, 196, 120, 0.85); }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* (none at all, not a very short one: with even the shortest transition on every property of every element a
+     picture's new width was still on its way at the instant post.js measured the box, and the picture came up
+     out of place) */
   *, *::before, *::after {
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
   #peek { transform: none; }
   #peek.loading img { animation: none; background: #2e2b25; }
@@ -552,7 +820,8 @@ article p u {
   .draft-controls, #peek, nav { display: none !important; }
   body { background: #fff; color: #111; padding: 0; }
   .logo, article h1, article h2 { color: #000; }
-  .date, .contact-line a { color: #444; }
+  .date, .contact-line a, article h2 .num { color: #444; }
+  article h2 { max-width: none; break-after: avoid; }
   .pic, .pic.tocome, article p a, .contact-line a { border-bottom: 0; color: inherit; }
   .pic.star { background: none; padding: 0; margin: 0; }
   /* (words whose box was up, or under the pointer, when the page was printed are white on the screen: on paper
@@ -564,6 +833,6 @@ article p u {
     outline: 0;
   }
   article hr { border-top-color: #bbb; }
-  article h2 .fold { cursor: auto; }
+  article h2 .fold { cursor: auto; padding-right: 0; color: inherit !important; }
   article h2 .fold::before, article h2 .fold-mark { display: none; }
 }

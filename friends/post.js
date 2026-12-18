@@ -7,6 +7,13 @@
    The draft's "picture ideas?" switch lives here too. Nothing is kept between visits. */
 (function () {
   'use strict';
+  // A change of colour may fade only once the page has been drawn (see "ready" in post.css): two frames from now
+  // its first picture is on the screen. In a page that is out of sight no frame comes, and none is needed.
+  (function () {
+    var top = document.documentElement, mark = function () { top.classList.add('ready'); };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(function () { window.requestAnimationFrame(mark); });
+    else window.setTimeout(mark, 100);
+  })();
   // Titles that open and close. Each h2 of the article becomes a button, and everything from it down to the next h2
   // is its part: shown when the button is pressed, put away when it is pressed again. All parts start put away.
   // Lines before the first h2 are always shown. (The stylesheet does the hiding, by the class "folded", and only on
@@ -28,8 +35,8 @@
       else { f.part[j].classList.add('folded'); f.part[j].classList.remove('unfold'); }
     }
   }
-  // the small arrow goes straight after the title's last word, in a box with that word so that the two stay on
-  // one line (no letter is added to the title or taken from it)
+  // the small sign of a title: an element of its own, put in beside the title's last word (no letter is added to
+  // the title or taken from it); the stylesheet stands it at the end of the title's row
   function endMark(btn) {
     var mark = document.createElement('span'), last = btn.lastChild, end, tail, at;
     mark.className = 'fold-mark';
@@ -70,6 +77,16 @@
     var late = !!art && art.getAttribute('data-folds') === 'late';
     for (k0 = 0; k0 < folds.length; k0++) setFold(folds[k0], late);
     if (art) { if (folds.length) art.setAttribute('data-folds', 'on'); else art.removeAttribute('data-folds'); }
+    // (an address that ends in the name of one of the titles, as a link from elsewhere may: that part is open from
+    // the start and the reader is taken to it. The address itself is only read, never changed. In the published
+    // copy what follows the # is the page's key, which names nothing in the page, so nothing happens there)
+    try {
+      var named = decodeURIComponent((window.location.hash || '').slice(1)), goal = named ? document.getElementById(named) : null, gf = goal ? foldOf(goal) : null;
+      if (gf) {
+        if (!gf.open) setFold(gf, true);
+        window.requestAnimationFrame(function () { try { goal.scrollIntoView(true); } catch (errG) {} });
+      }
+    } catch (errH) {}
   } catch (errF) {
     folds = [];
     if (art) art.removeAttribute('data-folds');
@@ -112,6 +129,12 @@
         // (the frame stops breathing when the last of its pictures is in; a stale answer for a box since refilled is ignored)
         if (--waiting <= 0 && mine[0] && mine[0].parentNode === card) card.classList.remove('loading');
       };
+      // (a picture that cannot be had does not come up at all: an empty frame with a broken-picture sign says
+      // nothing to a reader. Asked for again, it is tried again)
+      var gone = function () {
+        done();
+        if (cur === el && mine[0] && mine[0].parentNode === card) hide();
+      };
       card.className = 'photo';
       for (i = 0; i < list.length; i++) {
         var im = document.createElement('img');
@@ -130,16 +153,16 @@
           (function (im) {
             later.then(function (url) {
               im.addEventListener('load', done);
-              im.addEventListener('error', done);
+              im.addEventListener('error', gone);
               im.src = url;
-            }, done);
+            }, gone);
           })(im);
         } else {
           im.src = list[i][0];
           if (!im.complete) {
             waiting++;
             im.addEventListener('load', done);
-            im.addEventListener('error', done);
+            im.addEventListener('error', gone);
           }
         }
         mine.push(im);
@@ -162,17 +185,21 @@
   }
 
   // Where it comes up. A picture goes in the empty margin beside the column when the window has one (level with the
-  // words, on the side they are nearer), so that it covers no text. In a narrow window, under the pointer it goes
+  // words, on the side they are nearer), so that it covers no text; where that margin is slim it is small there, and
+  // comes to the middle of the window when it is held. In a narrow window, under the pointer it goes
   // over the words when there is room there and under them when there is not, as large as that room allows; held
   // (a tap, a click, Enter) it comes to the middle of the window at its full size, since the next tap puts it away.
   // Never off the window. At most 440 by 560 px beside the text, 560 px by four fifths of the window in the middle.
   // Two pictures that come up together are one under the other at the same width, and may take the window's height.
-  // A few words (what waits behind highlighted words, something to come, an idea) always go just over or under the
-  // words they belong to.
+  // A few words (what waits behind highlighted words, something to come, an idea) stand in that margin too, as a
+  // note in a book's margin; in a window without one they go just over or under the words they belong to.
   function place(el, pt) {
     var rects = el.getClientRects(), r = rects[0], i, ims = card.querySelectorAll('img'), n = ims.length;
     var vw = root.clientWidth, vh = Math.min(window.innerHeight, root.clientHeight || window.innerHeight), gap = 12, edge = 12, x, y, cw, ch;
     if (!r) return;
+    // (measured from the page's corner: where it last stood, a box that was still up could be squeezed against
+    // the window's right edge, since a box placed this way is never wider than the room to its right)
+    card.style.left = '0px'; card.style.top = '0px';
     var first = rects[0], last = rects[rects.length - 1];
     if (pt) for (i = 0; i < rects.length; i++) if (pt.y >= rects[i].top - 2 && pt.y <= rects[i].bottom + 2) { r = rects[i]; break; }
     function put() {
@@ -188,7 +215,17 @@
     }
     // (over or under ALL of the words: where they run onto a second line the box must not sit on the other line)
     var above = first.top - gap - edge, below = vh - last.bottom - gap - edge;
+    // (the empty margins beside the column, and the side the words are nearer)
+    var colEl = el.closest('article'), col = colEl ? colEl.getBoundingClientRect() : null, side = 28;
+    // (a number that hangs in the left margin of a wide window: what stands in that margin, a picture or a note,
+    // ends 8 px before it, where its edge used to cut through the number. sideL: how far from the column that is)
+    var hang = col ? colEl.querySelector('h2.story .num') : null, hl = hang ? hang.getBoundingClientRect() : null;
+    var sideL = hl && hl.width && hl.left < col.left ? Math.max(side, Math.round(col.left - hl.left) + 8) : side;
+    var roomL = col ? col.left - edge - sideL : 0, roomR = col ? vw - col.right - edge - side : 0;
+    var right = !!col && r.left + r.width / 2 >= col.left + col.width / 2, room;
     card.classList.remove('row');
+    card.classList.remove('aside');
+    card.style.maxWidth = '';
     if (n) {
       // tall: how tall the pictures are together for each px of width; own: the narrowest one's own width (none is
       // ever drawn larger than it is); rest: what the box holds besides (the gap between two, a line under an idea)
@@ -200,16 +237,20 @@
       size(10);
       for (i = 0, rest = card.offsetHeight; i < n; i++) rest -= ims[i].height;
       var W = Math.min(440, own, ((n > 1 ? vh - 2 * edge : Math.min(560, vh - 2 * edge)) - rest) / tall);
-      var colEl = el.closest('article'), col = colEl ? colEl.getBoundingClientRect() : null, side = 28;
       if (col) {
-        var roomL = col.left - edge - side, roomR = vw - col.right - edge - side;
-        var right = r.left + r.width / 2 >= col.left + col.width / 2, need = Math.min(W, 300);
+        // (need: the least width worth showing beside the text; fair: the width from which a picture that is held
+        // may stay there. In a margin between the two a picture that is only looked at comes up small beside the
+        // text, covering none of it, and one that is held comes to the middle of the window, where it can be large)
+        var need = Math.min(W, 220), fair = Math.min(W, 300);
         if ((right ? roomR : roomL) < need && (right ? roomL : roomR) >= need) right = !right;
-        var room = right ? roomR : roomL;
-        if (room >= need) {
+        // (the two margins are not equally wide where the numbers hang in the left one: where only the other
+        // one has the room in which a held picture may stay, the picture goes there)
+        if ((right ? roomR : roomL) < fair && (right ? roomL : roomR) >= fair) right = !right;
+        room = right ? roomR : roomL;
+        if (room >= need && !(held && room < fair)) {
           size(Math.min(W, room));
           cw = card.offsetWidth; ch = card.offsetHeight;
-          x = right ? col.right + side : col.left - side - cw;
+          x = right ? col.right + side : col.left - sideL - cw;
           y = Math.max(edge, Math.min(r.top + r.height / 2 - ch / 2, vh - ch - edge));
           put();
           return;
@@ -242,11 +283,30 @@
         return;
       }
       fit(Math.min(440, vw - 2 * edge), Math.min(760, vw - 2 * edge), Math.min(Math.max(above, below, 150 + rest), Math.round(vh * 0.7)));
+    } else if (col) {
+      // A few words, in a window with a margin: they stand in it as a note stands in the margin of a book, their
+      // first line level with the line of the words they belong to, and cover nothing.
+      // (A note of a word or two stays over its words: far off in the margin so small a thing is easily missed.)
+      if ((right ? roomR : roomL) < 220 && (right ? roomL : roomR) >= 220) right = !right;
+      room = right ? roomR : roomL;
+      if (room >= 220 && (el.getAttribute('data-say') || '').length > 12) {
+        card.classList.add('aside');
+        card.style.maxWidth = Math.round(Math.min(room - 8, 300)) + 'px';
+        cw = card.offsetWidth; ch = card.offsetHeight;
+        var lh = parseFloat(window.getComputedStyle(card).lineHeight) || 22;
+        x = right ? col.right + side : col.left - sideL - cw;
+        y = Math.max(edge, Math.min(r.top + (r.height - lh) / 2, vh - ch - edge));
+        put();
+        return;
+      }
     }
     cw = card.offsetWidth; ch = card.offsetHeight;
     var up = above >= ch || (above > below && below < ch);
     x = Math.max(edge, Math.min(r.left + r.width / 2 - cw / 2, vw - cw - edge));
-    y = Math.max(up ? first.top - gap - ch : last.bottom + gap, edge);
+    // (a note of words alone stands close to its words: 12 px off, its edge cut through the row of text next to
+    // them and left a strip of half letters between the two; at 4 px the edge falls between two rows)
+    var off = n ? gap : 4;
+    y = Math.max(up ? first.top - off - ch : last.bottom + off, edge);
     // (a box that fits on neither side, as with very large type on a small phone, is kept whole inside the window
     // when the window can hold it, even where it then lies on its own words; one taller than the window starts at
     // the window's top edge or under its words, whichever side has more room, and the page scrolls)
@@ -303,6 +363,7 @@
         window.history.pushState(null, '');
       }
     } catch (err0) {}
+    rest();
     try { to.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); } catch (err) { to.scrollIntoView(true); }
     // (the keyboard and a screen reader go there too: reading carries on from the title, not from the link)
     to.setAttribute('tabindex', '-1');
@@ -315,9 +376,34 @@
   // also stops a scroll still running; and the keyboard's place goes back from the title to the link. Forward is
   // left to the browser. The address is not touched.
   var jumpedFrom = null, jumpedTo = null;
+  // When the page has moved by itself (a title brought up, a link to another part followed, Back after one),
+  // words that carry a picture may come to lie under a pointer that has not moved, and the browser reports the
+  // pointer as over them. Nothing comes up for that: only once the pointer itself has moved. (mx, my: where the
+  // pointer was last heard of; still: where it lay when the page moved; quiet: see the click handler.)
+  var still = null, mx = -1, my = -1, quiet = 0;
+  function rest() { still = { x: mx, y: my }; }
+  function resting(e) {
+    if (!still) return false;
+    // (where it lay was not known: the first that is heard of it is taken for the place. And for as long as the
+    // page is on its way after a title was brought up, a hand that shifts a little is at rest all the same)
+    if ((still.x < 0 && still.y < 0) || Date.now() < quiet) { still.x = e.clientX; still.y = e.clientY; }
+    if (e.clientX === still.x && e.clientY === still.y) return true;
+    still = null;
+    return false;
+  }
+  document.addEventListener('mousemove', function (e) {
+    var waited = !!still, el;
+    mx = e.clientX; my = e.clientY;
+    if (!waited || resting(e)) return;
+    // (it has moved at last. If it lies on words that carry a picture, the picture comes up now: the browser
+    // will not report it as over them a second time)
+    el = picOf(e.target);
+    if (el && canHover() && live(el) && !(held && cur === el)) show(el, false, { x: mx, y: my });
+  });
   window.addEventListener('popstate', function (e) {
     var y = e.state && e.state.jumpFrom, n = 0;
     if (typeof y !== 'number') return;
+    rest();
     (function go() {
       try { window.scrollTo({ left: window.pageXOffset, top: y, behavior: 'instant' }); } catch (err) { window.scrollTo(window.pageXOffset, y); }
       if (n++ < 3) window.requestAnimationFrame(go);
@@ -331,6 +417,7 @@
   // reader has moved on)
   document.addEventListener('mouseover', function (e) {
     var el = picOf(e.target);
+    if (resting(e)) return;
     if (!el || !canHover() || !live(el) || (held && cur === el)) return;
     show(el, false, { x: e.clientX, y: e.clientY });
   });
@@ -357,10 +444,35 @@
   document.addEventListener('click', function (e) {
     var el = picOf(e.target), to = jumpOf(e.target);
     var fb = e.target && e.target.nodeType === 1 && e.target.closest ? e.target.closest('button.fold') : null, ff = fb ? foldOf(fb) : null;
+    if (e.clientX || e.clientY) { mx = e.clientX; my = e.clientY; }
+    // (For the moment that the page is on its way after a title was brought up, the second press of a double
+    // click or a double tap lands on whatever is passing under it, words that carry a picture or a link among
+    // them: it is let go by. A press on a title always counts.)
+    if (!ff && Date.now() < quiet) { e.preventDefault(); return; }
     if (ff) {
       // (a box that was up may belong to words that are now put away)
       if (cur) hide();
       setFold(ff, !ff.open, true);
+      // (a press on a title moves what lies under a pointer that has not moved. A title closed near the
+      // page's end makes the page shorter, and what stood above slides down; one opened again after that is put
+      // back by the browser where it stood; a part opened from the keyboard lays its words under a pointer lying
+      // further down. Nothing comes up for any of that: only once the pointer itself has moved)
+      rest();
+      // (a title opened low in the window would show nothing new: its text begins at or under the window's edge.
+      // It is brought up to about a fifth of the way down, softly; one in the upper half is left where it is, so
+      // that nothing moves under a reader who has room already. Only a reader's own press does this: a press made
+      // by a script, which may open several titles at once, moves nothing)
+      if (ff.open && e.isTrusted) {
+        var ft = fb.getBoundingClientRect().top, fvh = window.innerHeight;
+        var calm = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (ft > fvh * 0.5) {
+          // (the quiet time lasts as long as the way does, and never less than a double press takes: the
+          // further the page has to go, the longer it is on its way. A page that jumps at once is there at once)
+          var fby = Math.round(ft - fvh * 0.22);
+          rest(); quiet = Date.now() + (calm ? 450 : Math.max(450, Math.min(810, Math.round(Math.sqrt(fby) * 17) + 60)));
+          try { window.scrollBy({ top: fby, behavior: calm ? 'auto' : 'smooth' }); } catch (errS) { window.scrollBy(0, fby); }
+        }
+      }
       return;
     }
     if (to) {
