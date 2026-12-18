@@ -61,6 +61,16 @@
         a.setAttribute('role', 'link');
         a.setAttribute('tabindex', '0');
       }
+      // (a link to another part of this page is made in the same way, for the same reason: the address it would
+      // have is this page's without its key. Where it leads is kept in data-to, and post.js takes the reader there)
+      list = box.querySelectorAll('a.jump[href]');
+      for (i = 0; i < list.length; i++) {
+        a = list[i];
+        a.setAttribute('data-to', a.getAttribute('href').replace(/^#/, ''));
+        a.removeAttribute('href');
+        a.setAttribute('role', 'link');
+        a.setAttribute('tabindex', '0');
+      }
       // post.js asks here for a picture by its name and is promised an address the browser can show. Each picture
       // is fetched and opened once; one that failed (a dropped connection) is tried again the next time it is asked for.
       function fetchNow(name) {

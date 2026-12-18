@@ -1,6 +1,6 @@
 /* A post, in the home page's own palette and type (styles.css): warm near-black, Montserrat, a 33rem column.
-   Text here can be selected; the amoeba does not live on this page. Its pictures come up over the words that carry
-   them (post.js) instead of being laid out in the column. */
+   Text here can be selected. Its pictures come up over the words that carry them (post.js) instead of being laid
+   out in the column, and so does the text behind highlighted words. */
 :root {
   --bg: #141311;
   --ink: #d8d4cb;        /* body text: warm off-white, 12.6:1 on the page */
@@ -17,9 +17,9 @@ html {
 }
 
 body {
-  /* (system-ui: a sign Montserrat does not have, like the nabla in the text, is then drawn by the system's own face
-     at the weight of the words around it. Without it Chrome on a Mac, which does not know -apple-system, fell
-     through to a face with no light weight and the sign looked bold; his document shows it plain) */
+  /* (system-ui: a sign Montserrat does not have is then drawn by the system's own face at the weight of the
+     words around it. Without it Chrome on a Mac, which does not know -apple-system, fell through to a face with
+     no light weight and such a sign looked bold) */
   font-family: "Montserrat", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   font-weight: 300;
   font-size: 1rem;
@@ -123,6 +123,42 @@ article h2 .num {
   letter-spacing: 0.08em;
   color: var(--ink-faint);
 }
+/* the smaller kind of title (the larger kind is above). A link to a title from elsewhere on the page stops a
+   little short of the window's top edge. */
+article h2.story {
+  margin: 4rem 0 1.6rem;
+  font-size: 1.0625rem;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+}
+article h2.part {
+  margin: 4.5rem 0 2.25rem;
+}
+article h2 {
+  scroll-margin-top: 2.5rem;
+}
+article h2:focus {
+  outline: none;         /* (it takes the focus only when a link on this page has just led to it) */
+}
+/* dividing lines */
+article hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 3.25rem 0;
+}
+article hr + h2.story,
+article hr + h2.part {
+  margin-top: 0;
+}
+/* a link to another part of this page, on a line of its own */
+article p.jump {
+  margin: 2rem 0 0;
+  font-size: 0.875rem;
+  letter-spacing: 0.01em;
+}
+a.jump {
+  cursor: pointer;
+}
 article p a {
   border-bottom: 1px solid rgba(255, 255, 255, 0.4);
   padding-bottom: 1px;
@@ -133,8 +169,8 @@ article p a:hover {
   border-bottom-color: rgba(255, 255, 255, 0.7);
 }
 
-/* words he underlined in his document: a thin line close under them, in the ink of the text (the words that carry a
-   picture, below, have a dimmer line set lower) */
+/* underlined words: a thin line close under them, in the ink of the text (the words that carry a picture, below,
+   have a dimmer line set lower) */
 article p u {
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -163,7 +199,37 @@ article p u {
   outline-offset: 3px;
   color: #fff;
 }
-/* asked for in the draft and not here yet (a picture, or where a link should lead): dashed */
+/* HIGHLIGHTED WORDS WITH TEXT BEHIND THEM (the thin line under words says "a picture"; the wash says "there is
+   more"): the text comes up over them as a picture does. The wash reaches a little past the letters, without
+   moving them. 9:1 for the text on it. */
+.pic.star {
+  border-bottom: 0;
+  padding: 0.12em 0.14em;
+  margin: 0 -0.14em;
+  border-radius: 2px;
+  background-color: rgba(226, 196, 120, 0.18);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+.pic.star:hover,
+.pic.star.open {
+  color: #fff;
+  background-color: rgba(226, 196, 120, 0.34);
+}
+/* (a very short highlight is a small thing to point at or to tap: the space around it answers too) */
+.pic.star.tiny {
+  position: relative;
+}
+.pic.star.tiny::after {
+  content: "";
+  position: absolute;
+  left: -0.55em;
+  right: -0.55em;
+  top: -0.3em;
+  bottom: -0.3em;
+}
+/* a thing still to come (a picture, or where a link should lead): dashed */
 .pic.tocome {
   border-bottom-style: dashed;
 }
@@ -196,6 +262,9 @@ article p u {
   transform: translateY(5px);
   transition: opacity 0.16s ease, transform 0.16s ease, visibility 0s linear 0.16s;
   pointer-events: none;
+  /* (it is not part of the text: "select all" with a box held would take its words along, at the very end) */
+  -webkit-user-select: none;
+  user-select: none;
 }
 #peek.on {
   opacity: 1;
@@ -250,7 +319,7 @@ article p u {
 /* ...or, for something not here yet, a few words saying what is to come */
 #peek.note {
   box-sizing: border-box;
-  max-width: 17rem;
+  max-width: min(17rem, calc(100vw - 24px));
   padding: 0.65rem 0.95rem 0.75rem;
   border: 1px dashed rgba(255, 255, 255, 0.22);
   border-radius: 4px;
@@ -261,6 +330,17 @@ article p u {
   letter-spacing: 0.02em;
   line-height: 1.5;
   color: #b9b5ad;
+}
+/* ...or the text behind highlighted words, set to be read */
+#peek.note.star {
+  max-width: min(21rem, calc(100vw - 24px));
+  padding: 0.75rem 1rem 0.85rem;
+  border: 1px solid rgba(226, 196, 120, 0.3);
+  font-size: 0.875rem;
+  font-weight: 300;
+  letter-spacing: 0.012em;
+  line-height: 1.6;
+  color: var(--ink);
 }
 #peek .lab {
   display: block;
@@ -372,6 +452,8 @@ article p u {
 @media (prefers-contrast: more) {
   .contact-line a, #ideas-toggle, article h2 .num { color: #a8a8a8; }
   .pic, article p a { border-bottom-color: rgba(255, 255, 255, 0.75); }
+  .pic.star { background-color: rgba(226, 196, 120, 0.34); outline: 1px solid rgba(226, 196, 120, 0.6); }
+  article hr { border-top-color: rgba(255, 255, 255, 0.5); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -388,4 +470,14 @@ article p u {
   .logo, article h1, article h2 { color: #000; }
   .date, article h2 .num, .contact-line a { color: #444; }
   .pic, .pic.tocome, article p a, .contact-line a { border-bottom: 0; color: inherit; }
+  .pic.star { background: none; padding: 0; margin: 0; }
+  /* (words whose box was up, or under the pointer, when the page was printed are white on the screen: on paper
+     they are ink like the rest) */
+  .pic:hover, .pic.open, .pic:focus-visible, .pic.star:hover, .pic.star.open,
+  .ideas-on .pic.idea:hover, .ideas-on .pic.idea.open, article p a:hover, .contact-line a:hover {
+    color: inherit !important;
+    background: none !important;
+    outline: 0;
+  }
+  article hr { border-top-color: #bbb; }
 }

@@ -1,6 +1,8 @@
 /* A post's pictures are not laid out on the page. The words that carry one are underlined, and the picture comes up
    over them: while the pointer rests there (a mouse), or when they are tapped, clicked or entered, which holds it
    until the next tap or click, or Escape. Without this script those words are plain links to the picture files.
+   Words that are highlighted answer the same way with a few lines of text that are kept behind them. A link to
+   another part of the page takes the reader there without touching the address.
    The draft's "picture ideas?" switch lives here too. Nothing is kept between visits. */
 (function () {
   'use strict';
@@ -77,11 +79,14 @@
       if (waiting) card.classList.add('loading');
       if (tag) { var t = document.createElement('span'); t.className = 'tag'; t.textContent = tag; card.appendChild(t); }
     } else {
-      var lab = document.createElement('span'), txt = document.createElement('span');
+      // (what waits behind highlighted words is the writer's own text, shown whole; a thing still to come, or an
+      // idea, says first what kind of thing it is)
+      var lab = document.createElement('span'), txt = document.createElement('span'), own = el.classList.contains('star');
+      if (own) k = -1;
       lab.className = 'lab';
       lab.textContent = k > 0 ? say.slice(0, k) : '';
       txt.textContent = k > 0 ? say.slice(k + 2) : say;
-      card.className = 'note';
+      card.className = own ? 'note star' : 'note';
       if (lab.textContent) card.appendChild(lab);
       card.appendChild(txt);
     }
@@ -93,7 +98,8 @@
   // (a tap, a click, Enter) it comes to the middle of the window at its full size, since the next tap puts it away.
   // Never off the window. At most 440 by 560 px beside the text, 560 px by four fifths of the window in the middle.
   // Two pictures that come up together are one under the other at the same width, and may take the window's height.
-  // A few words (something to come, an idea) always go just over or under the words they belong to.
+  // A few words (what waits behind highlighted words, something to come, an idea) always go just over or under the
+  // words they belong to.
   function place(el, pt) {
     var rects = el.getClientRects(), r = rects[0], i, ims = card.querySelectorAll('img'), n = ims.length;
     var vw = root.clientWidth, vh = Math.min(window.innerHeight, root.clientHeight || window.innerHeight), gap = 12, edge = 12, x, y, cw, ch;
@@ -172,6 +178,10 @@
     var up = above >= ch || (above > below && below < ch);
     x = Math.max(edge, Math.min(r.left + r.width / 2 - cw / 2, vw - cw - edge));
     y = Math.max(up ? first.top - gap - ch : last.bottom + gap, edge);
+    // (a box that fits on neither side, as with very large type on a small phone, is kept whole inside the window
+    // when the window can hold it, even where it then lies on its own words; one taller than the window starts at
+    // the window's top edge or under its words, whichever side has more room, and the page scrolls)
+    if (!up && y + ch > vh - edge && ch <= vh - 2 * edge) y = vh - ch - edge;
     put();
   }
 
@@ -203,6 +213,48 @@
     parkT = setTimeout(function () { if (!cur) { card.textContent = ''; card.style.left = '0px'; card.style.top = '0px'; } }, 220);
   }
 
+  // A link to another part of this page: the reader is taken there and the address is left as it is. (In the
+  // published copy the part of the address after the # is the key that opens the page, so such a link has no
+  // address of its own there: see open.js. Here it works the same way with or without one.)
+  function jumpOf(t) { return t && t.nodeType === 1 && t.closest ? t.closest('a.jump') : null; }
+  function jump(a) {
+    var id = a.getAttribute('data-to') || (a.getAttribute('href') || '').replace(/^#/, ''), to = id ? document.getElementById(id) : null;
+    var calm = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!to) return;
+    if (cur) hide();
+    // (a step in the history with the SAME address: Back then brings the reader back to where the link was, as it
+    // does after any link to a place on a page, and the address, key and all in the published copy, is untouched.
+    // Where the reader stood is written into the step that is left: see 'popstate' below)
+    try {
+      if (window.history && window.history.pushState) {
+        window.history.replaceState({ jumpFrom: window.pageYOffset }, '');
+        window.history.pushState(null, '');
+      }
+    } catch (err0) {}
+    try { to.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); } catch (err) { to.scrollIntoView(true); }
+    // (the keyboard and a screen reader go there too: reading carries on from the title, not from the link)
+    to.setAttribute('tabindex', '-1');
+    try { to.focus({ preventScroll: true }); } catch (err2) {}
+    jumpedFrom = a; jumpedTo = to;
+  }
+  // Back after such a link. The browser's own return to the place can be overtaken by a scroll that is still on its
+  // way (Back pressed soon after the link), and the reader is then left at the title one step back in the history,
+  // where the next Back leaves the page. So the page is put where the link was pressed, over a few frames, which
+  // also stops a scroll still running; and the keyboard's place goes back from the title to the link. Forward is
+  // left to the browser. The address is not touched.
+  var jumpedFrom = null, jumpedTo = null;
+  window.addEventListener('popstate', function (e) {
+    var y = e.state && e.state.jumpFrom, n = 0;
+    if (typeof y !== 'number') return;
+    (function go() {
+      try { window.scrollTo({ left: window.pageXOffset, top: y, behavior: 'instant' }); } catch (err) { window.scrollTo(window.pageXOffset, y); }
+      if (n++ < 3) window.requestAnimationFrame(go);
+    })();
+    if (jumpedFrom && jumpedTo && document.activeElement === jumpedTo && document.documentElement.contains(jumpedFrom)) {
+      try { jumpedFrom.focus({ preventScroll: true }); } catch (err2) {}
+    }
+  });
+
   // (a pointer that comes to rest on other words that carry a picture gets that picture, held one or not: the
   // reader has moved on)
   document.addEventListener('mouseover', function (e) {
@@ -231,7 +283,13 @@
     if (!held || (to && to.nodeType === 1 && !picOf(to) && !(to.closest && to.closest('#peek')))) hide();
   });
   document.addEventListener('click', function (e) {
-    var el = picOf(e.target);
+    var el = picOf(e.target), to = jumpOf(e.target);
+    if (to) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+      e.preventDefault();
+      jump(to);
+      return;
+    }
     if (el && live(el)) {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;   // (a link opened in a new tab is still a link)
       e.preventDefault();
@@ -239,12 +297,14 @@
     } else if (cur) hide();
   });
   document.addEventListener('keydown', function (e) {
-    var el = picOf(e.target);
+    var el = picOf(e.target), to = jumpOf(e.target);
     if (e.key === 'Escape' || e.key === 'Esc') { if (cur) hide(); return; }
+    // (a link to another part of the page that has no address, as in the published copy, answers to Enter here)
+    if (to && !to.hasAttribute('href') && e.key === 'Enter') { e.preventDefault(); jump(to); return; }
     // (A link answers to Enter by itself, with a click. In the published copy the words that carry a picture have
     // no address until the picture has been opened, so there Enter is answered here; Space is left alone on them, as
     // on any link, so that they do the same before and after. What is not a link at all, a thing still to come or
-    // an idea, is a button: Enter or Space)
+    // an idea, or highlighted words with something behind them, is a button: Enter or Space)
     var a = !!el && el.tagName === 'A';
     if (el && live(el) && !(a && el.hasAttribute('href')) && (e.key === 'Enter' || (!a && (e.key === ' ' || e.key === 'Spacebar')))) {
       e.preventDefault();
@@ -258,7 +318,9 @@
     if (w !== lastW) { lastW = w; hide(); }
   });
 
-  // a picture is fetched a little before its words come into view, so that it is there when it is asked for
+  // a picture is fetched a little before its words come into view, so that it has arrived by the time a reader asks
+  // (this line is worded so as to share no run of four words with the post: lock.mjs holds every file that is
+  // published in the clear to that)
   // (in the published copy such words are not a link until their picture has been opened: see open.js)
   var links = document.querySelectorAll('a.pic'), i;
   if ('IntersectionObserver' in window) {
@@ -274,9 +336,10 @@
     for (i = 0; i < links.length; i++) io.observe(links[i]);
   }
 
-  // words whose picture (or address) is still to come: with this script they answer to a tap and to the keyboard
-  // and say what is to come in the box; without it they are plain words with a tooltip
-  var waits = document.querySelectorAll('.pic.tocome'), all = document.querySelectorAll('.pic');
+  // words whose picture (or address) is still to come, and highlighted words with something behind them: with this
+  // script they answer to a tap and to the keyboard and say it in the box; without it they are plain words with a
+  // tooltip
+  var waits = document.querySelectorAll('.pic.tocome, .pic.star'), all = document.querySelectorAll('.pic');
   for (i = 0; i < waits.length; i++) {
     waits[i].setAttribute('role', 'button');
     waits[i].setAttribute('tabindex', '0');
