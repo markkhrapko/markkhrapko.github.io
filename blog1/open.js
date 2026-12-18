@@ -21,6 +21,14 @@
   }
   var m = /[#&]k=([A-Za-z0-9_-]{43})(?:&|$)/.exec(window.location.hash);
   if (!m || !window.crypto || !window.crypto.subtle || !window.fetch || !window.TextDecoder || !window.Promise) { shut(); return; }
+  // (post.js is asked for now, beside the sealed text, so that it is here by the time the text is put in)
+  try {
+    var pre = document.createElement('link');
+    pre.rel = 'preload';
+    pre.as = 'script';
+    pre.href = box.getAttribute('data-js');
+    document.head.appendChild(pre);
+  } catch (e) {}
 
   function bytes(s) {                    // base64url to bytes
     var b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='), a = new Uint8Array(b.length), i;
@@ -44,10 +52,10 @@
       var page = JSON.parse(new TextDecoder().decode(new Uint8Array(plain))), where = {}, got = {}, i, a, list;
       for (i = 0; i < page.files.length; i++) where[page.files[i].name] = page.files[i];
       document.title = page.title;
-      // (post.js makes each title inside the text open and close its part, all of them closed at first. It arrives
-      // a moment after the text does, so the stylesheet is told here to hold those parts back meanwhile ("wait");
-      // post.js takes over when it runs. Should it fail to arrive, the mark is taken off again further down and
-      // the text stands fully shown)
+      // (post.js makes each title inside the text open and close its part, all of them closed at first. It may
+      // arrive a moment after the text does, so the stylesheet is told here to hold those parts back meanwhile
+      // ("wait"); post.js takes over when it runs. Should it fail to arrive, or be long in coming, the mark is
+      // changed further down and the text stands fully shown)
       box.setAttribute('data-folds', 'wait');
       box.innerHTML = page.html;
       // (the words that carry a picture keep its name in data-src, and are NOT a link until the picture has been
@@ -118,6 +126,9 @@
       // (it arrived, ran, and still did not take over: nothing may stay held back)
       s.onload = function () { if (box.getAttribute('data-folds') === 'wait') box.removeAttribute('data-folds'); };
       document.body.appendChild(s);
+      // (neither here nor failed after four seconds, on a line that hangs: the text is shown whole meanwhile
+      // ("late"), and post.js, when it does come, leaves every part open under a reader who may be reading)
+      window.setTimeout(function () { if (box.getAttribute('data-folds') === 'wait') box.setAttribute('data-folds', 'late'); }, 4000);
     });
   }).catch(function () {
     // (a wrong key, a damaged file, a file that did not arrive: the page says how it opens)

@@ -108,33 +108,15 @@ article p {
   margin: 0 0 1.2em;
   overflow-wrap: break-word;
 }
+/* The titles inside the text: all set alike, each on its one line. A link to a title from elsewhere on the page
+   stops a little short of the window's top edge. */
 article h2 {
-  margin: 6.5rem 0 2.5rem;
-  font-size: 1.25rem;
-  line-height: 1.3;
-  font-weight: 400;
-  letter-spacing: 0.01em;
-  color: var(--ink-strong);
-}
-article h2 .num {
-  display: block;
-  margin-bottom: 0.5rem;
-  font-size: 0.8125rem;
-  letter-spacing: 0.08em;
-  color: var(--ink-faint);
-}
-/* the smaller kind of title (the larger kind is above). A link to a title from elsewhere on the page stops a
-   little short of the window's top edge. */
-article h2.story {
   margin: 4rem 0 1.6rem;
   font-size: 1.0625rem;
+  line-height: 1.3;
   font-weight: 500;
   letter-spacing: 0.015em;
-}
-article h2.part {
-  margin: 4.5rem 0 2.25rem;
-}
-article h2 {
+  color: var(--ink-strong);
   scroll-margin-top: 2.5rem;
 }
 article h2:focus {
@@ -159,13 +141,33 @@ article hr + h2.part {
   article[data-folds="on"] > .folded {
     display: none;
   }
+  /* put away, the titles stand close together as a short list; a title that is open keeps the room it has in
+     the running text. (The same list while the published copy waits for post.js, so that nothing moves when
+     it takes over) */
+  article[data-folds="on"] > h2.shut,
+  article[data-folds="wait"] > h2 {
+    margin-bottom: 0;
+  }
+  article[data-folds="on"] > h2.after-shut,
+  article[data-folds="wait"] > h2 ~ h2 {
+    margin-top: 1.5rem;
+  }
+  /* (the room the small arrow will take at the end of a title, kept before post.js has put it there) */
+  article[data-folds="wait"] > h2::after,
+  article[data-folds="late"] > h2::after {
+    content: "";
+    display: inline-block;
+    width: 0.38em;
+    margin-left: 0.65em;
+    border-right: 1.5px solid transparent;
+  }
 }
 article h2 .fold {
   position: relative;
   display: block;
   width: 100%;
   margin: 0;
-  padding: 0 2.25rem 0 0;
+  padding: 0;
   border: 0;
   border-radius: 0;
   background: none;
@@ -188,33 +190,48 @@ article h2 .fold::before {
   top: -0.7rem;
   bottom: -0.7rem;
 }
-/* the small arrow at the end of the row, level with the last line: down while put away, up while shown */
-article h2 .fold::after {
-  content: "";
-  position: absolute;
-  right: 0.35rem;
-  bottom: calc(0.65em - 0.14rem);
-  width: 0.45rem;
-  height: 0.45rem;
+/* the small arrow straight after a title's last word, and kept on that word's line: it points on while the part
+   is put away, down while it is shown */
+article h2 .fold-end {
+  white-space: nowrap;
+}
+article h2 .fold-mark {
+  display: inline-block;
+  width: 0.38em;
+  height: 0.38em;
+  margin-left: 0.65em;
   border-right: 1.5px solid var(--ink-soft);
   border-bottom: 1.5px solid var(--ink-soft);
-  transform: rotate(45deg);
+  transform: translateY(-0.12em) rotate(-45deg);
 }
-article h2 .fold[aria-expanded="true"]::after {
-  bottom: calc(0.65em - 0.4rem);
-  transform: rotate(-135deg);
+/* (it turns smoothly from the first press on its title; before that nothing about it is animated, so that it
+   cannot be caught half-turned while the page is being put together) */
+article h2 .fold.turns .fold-mark {
+  transition: transform 0.2s ease;
+}
+article h2 .fold[aria-expanded="true"] .fold-mark {
+  transform: translateY(-0.24em) rotate(45deg);
 }
 article h2 .fold:focus-visible {
   outline: 1px solid rgba(255, 255, 255, 0.45);
-  outline-offset: 2px;
+  outline-offset: 4px;
 }
-article h2 .fold:focus-visible::after {
+article h2 .fold:focus-visible .fold-mark {
   border-color: var(--ink-strong);
 }
 @media (hover: hover) {
-  article h2 .fold:hover::after {
+  article h2 .fold:hover .fold-mark {
     border-color: var(--ink-strong);
   }
+}
+/* a part that a press has just opened comes in softly */
+@media screen and (prefers-reduced-motion: no-preference) {
+  article[data-folds="on"] > .unfold {
+    animation: unfold 0.28s ease-out;
+  }
+}
+@keyframes unfold {
+  from { opacity: 0; }
 }
 /* a link to another part of this page, on a line of its own */
 article p.jump {
@@ -516,8 +533,8 @@ article p u {
 }
 
 @media (prefers-contrast: more) {
-  .contact-line a, #ideas-toggle, article h2 .num { color: #a8a8a8; }
-  article h2 .fold::after { border-color: #a8a8a8; }
+  .contact-line a, #ideas-toggle { color: #a8a8a8; }
+  article h2 .fold-mark { border-color: #a8a8a8; }
   .pic, article p a { border-bottom-color: rgba(255, 255, 255, 0.75); }
   .pic.star { background-color: rgba(226, 196, 120, 0.34); outline: 1px solid rgba(226, 196, 120, 0.6); }
   article hr { border-top-color: rgba(255, 255, 255, 0.5); }
@@ -535,7 +552,7 @@ article p u {
   .draft-controls, #peek, nav { display: none !important; }
   body { background: #fff; color: #111; padding: 0; }
   .logo, article h1, article h2 { color: #000; }
-  .date, article h2 .num, .contact-line a { color: #444; }
+  .date, .contact-line a { color: #444; }
   .pic, .pic.tocome, article p a, .contact-line a { border-bottom: 0; color: inherit; }
   .pic.star { background: none; padding: 0; margin: 0; }
   /* (words whose box was up, or under the pointer, when the page was printed are white on the screen: on paper
@@ -547,6 +564,6 @@ article p u {
     outline: 0;
   }
   article hr { border-top-color: #bbb; }
-  article h2 .fold { padding: 0; cursor: auto; }
-  article h2 .fold::before, article h2 .fold::after { display: none; }
+  article h2 .fold { cursor: auto; }
+  article h2 .fold::before, article h2 .fold-mark { display: none; }
 }

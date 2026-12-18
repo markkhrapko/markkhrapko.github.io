@@ -14,11 +14,35 @@
   // and the stylesheet holds the parts back until then: see "data-folds" in post.css and in open.js.) Done first, and
   // on its own: should anything here fail, the article is left fully shown.
   var art = document.querySelector('article'), folds = [];
-  function setFold(f, open) {
+  // (soft: the part was opened by a press, and comes in softly. The title that follows is told whether the one
+  // above it is put away: the stylesheet sets closed titles close together)
+  function setFold(f, open, soft) {
+    var j, next = folds[folds.indexOf(f) + 1];
+    if (soft) f.btn.classList.add('turns');
     f.open = !!open;
     f.btn.setAttribute('aria-expanded', f.open ? 'true' : 'false');
     if (f.open) f.head.classList.remove('shut'); else f.head.classList.add('shut');
-    for (var j = 0; j < f.part.length; j++) { if (f.open) f.part[j].classList.remove('folded'); else f.part[j].classList.add('folded'); }
+    if (next) { if (f.open) next.head.classList.remove('after-shut'); else next.head.classList.add('after-shut'); }
+    for (j = 0; j < f.part.length; j++) {
+      if (f.open) { f.part[j].classList.remove('folded'); if (soft) f.part[j].classList.add('unfold'); }
+      else { f.part[j].classList.add('folded'); f.part[j].classList.remove('unfold'); }
+    }
+  }
+  // the small arrow goes straight after the title's last word, in a box with that word so that the two stay on
+  // one line (no letter is added to the title or taken from it)
+  function endMark(btn) {
+    var mark = document.createElement('span'), last = btn.lastChild, end, tail, at;
+    mark.className = 'fold-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    while (last && last.nodeType === 1 && last.lastChild) last = last.lastChild;
+    at = last && last.nodeType === 3 ? last.nodeValue.search(/\S+\s*$/) : -1;
+    if (at < 0) { btn.appendChild(mark); return; }
+    tail = at > 0 ? last.splitText(at) : last;
+    end = document.createElement('span');
+    end.className = 'fold-end';
+    tail.parentNode.replaceChild(end, tail);
+    end.appendChild(tail);
+    end.appendChild(mark);
   }
   // (the part an element of the article lies in, or is the heading of)
   function foldOf(el) {
@@ -36,11 +60,15 @@
         f0.btn.type = 'button';
         f0.btn.className = 'fold';
         while (n0.firstChild) f0.btn.appendChild(n0.firstChild);
+        endMark(f0.btn);
         n0.appendChild(f0.btn);
         folds.push(f0);
       } else if (f0 && !n0.hidden && !n0.classList.contains('draft-controls')) f0.part.push(n0);
     }
-    for (k0 = 0; k0 < folds.length; k0++) setFold(folds[k0], false);
+    // (closed at first. In the published copy the loader may already have shown the whole text, this script being
+    // long in coming ("late"): then nothing is closed under a reader who may be reading)
+    var late = !!art && art.getAttribute('data-folds') === 'late';
+    for (k0 = 0; k0 < folds.length; k0++) setFold(folds[k0], late);
     if (art) { if (folds.length) art.setAttribute('data-folds', 'on'); else art.removeAttribute('data-folds'); }
   } catch (errF) {
     folds = [];
@@ -265,7 +293,7 @@
     if (cur) hide();
     // (where it leads may be put away: its part is opened first, so the reader lands on what the link promised)
     var tf = foldOf(to);
-    if (tf && !tf.open) setFold(tf, true);
+    if (tf && !tf.open) setFold(tf, true, true);
     // (a step in the history with the SAME address: Back then brings the reader back to where the link was, as it
     // does after any link to a place on a page, and the address, key and all in the published copy, is untouched.
     // Where the reader stood is written into the step that is left: see 'popstate' below)
@@ -332,7 +360,7 @@
     if (ff) {
       // (a box that was up may belong to words that are now put away)
       if (cur) hide();
-      setFold(ff, !ff.open);
+      setFold(ff, !ff.open, true);
       return;
     }
     if (to) {
