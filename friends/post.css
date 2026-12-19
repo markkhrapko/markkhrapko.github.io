@@ -245,6 +245,11 @@ article h2.part .num {
 article h2:focus {
   outline: none;         /* (it takes the focus only when a link on this page has just led to it) */
 }
+/* A page that only says that something is not out yet: its one line stands where a post's title would stand, in
+   the text's own size */
+article.soon > p:first-child {
+  margin-top: 5.5rem;
+}
 /* dividing lines */
 article hr {
   border: 0;
