@@ -128,6 +128,26 @@ main p:first-child {
   text-wrap: balance; /* rows of like length: no last word alone on a row */
 }
 
+/* the link to the post, right under the line above: the size of that line, the ink of the first one */
+.post-line {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0.015em;
+  line-height: 1.4;
+  margin: 0.9rem 0 0;
+}
+.post-line a {
+  color: #c0c0c0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+  padding-bottom: 1px;
+  transition: color 0.3s ease, border-color 0.3s ease;
+}
+.post-line a:hover {
+  color: #e8e8e8;
+  border-color: rgba(255, 255, 255, 0.5);
+  text-decoration: none;
+}
+
 /* Contact line under the carousel */
 .contact-line {
   font-size: 0.75rem;
@@ -294,8 +314,8 @@ nav a:focus-visible::after {
 
 /* touch: finger-sized targets for the small links and the toggle (an invisible box round each; nothing moves) */
 @media (pointer: coarse) {
-  nav a, .contact-line a { position: relative; }
-  nav a::before, .contact-line a::before, .orbit-link::before {
+  nav a, .contact-line a, .post-line a { position: relative; }
+  nav a::before, .contact-line a::before, .post-line a::before, .orbit-link::before {
     content: '';
     position: absolute;
     top: -6px; bottom: -6px; left: -8px; right: -8px;
@@ -460,6 +480,10 @@ strong, b {
   .tagline {
     font-size: 0.9rem;
     line-height: 1.4;
+  }
+
+  .post-line {
+    font-size: 0.9rem;
   }
   
   /* Carousel mobile optimizations */
