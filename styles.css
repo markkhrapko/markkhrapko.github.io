@@ -326,6 +326,7 @@ nav a:focus-visible::after {
 
 /* the faint things are faint on purpose; a visitor whose system asks for more contrast gets it */
 @media (prefers-contrast: more) {
+  .photos-note,
   .contact-line a,
   #organism-toggle,
   #organism-toggle[aria-pressed="false"] {
@@ -364,6 +365,16 @@ strong, b {
   overflow: hidden;
   height: 416px;
   margin: 0 -4.5rem;
+}
+
+/* a quiet note under the photos: the year they were last changed */
+.photos-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.6875rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: #6a6a6a;
 }
 
 /* keyboard affordance: focusing the region pauses auto-advance and
